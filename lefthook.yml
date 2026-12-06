@@ -1,0 +1,10 @@
+pre-commit:
+  follow: true
+  commands:
+    check:
+      run: mise run check
+
+commit-msg:
+  commands:
+    conventional:
+      run: mise exec -- cog verify --file "{1}"

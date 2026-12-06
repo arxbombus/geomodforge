@@ -1,0 +1,25 @@
+import { configDefaults, defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    environment: "node",
+    globals: false,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "source",
+          include: ["packages/*/tests/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, "packages/*/tests/package-contract/**"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "package",
+          include: ["packages/*/tests/package-contract/**/*.test.ts"],
+        },
+      },
+    ],
+  },
+});

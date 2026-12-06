@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.cache/
+coverage/
+*.tsbuildinfo
+mise.local.toml
+.mise.local.toml
+.pnpm-store/
+.DS_Store
+.vscode/
+
+# AI
+# CLAUDE.md
+# AGENTS.md
+# .agents
+# Local-only Backlog.md tasks and milestones
+backlog/

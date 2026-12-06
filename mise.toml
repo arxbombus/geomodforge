@@ -1,0 +1,66 @@
+[tools]
+"aqua:evilmartians/lefthook" = "2.1.16"
+"aqua:cocogitto/cocogitto" = "7.0.0"
+"aqua:pnpm/pnpm" = "12.27.0"
+
+# pnpm owns the Node version through package.json devEngines.runtime.
+[tasks.setup]
+description = "Install Git hooks and project dependencies"
+depends = ["hooks"]
+run = "pnpm install"
+
+[tasks.install]
+description = "Install from the committed lockfile"
+run = "pnpm install --frozen-lockfile"
+
+[tasks.lint]
+run = "pnpm run lint"
+
+[tasks.format]
+run = "pnpm run format"
+
+[tasks.build]
+run = "pnpm run build"
+
+[tasks.typecheck]
+run = "pnpm run typecheck"
+
+[tasks."typecheck:tooling"]
+run = "pnpm run typecheck:tooling"
+
+[tasks."typecheck:sdk"]
+run = "pnpm run typecheck:sdk"
+
+[tasks.test]
+description = "Build the SDK and run all tests"
+depends = ["build"]
+run = "pnpm run test"
+
+[tasks."test:fast"]
+description = "Run source tests"
+alias = ["test:unit"]
+run = "pnpm run test:fast"
+
+[tasks."test:package"]
+description = "Build the SDK and run the package contract tests"
+alias = ["test:integration"]
+depends = ["build"]
+run = "pnpm run test:package"
+
+[tasks."test:watch"]
+run = "pnpm run test:watch"
+
+[tasks."test:watch:fast"]
+run = "pnpm run test:watch:fast"
+
+[tasks.check]
+description = "Lint and type-check the development tooling"
+run = "pnpm run check"
+
+[tasks."check:all"]
+description = "Run tooling checks, SDK type-checking, and all tests"
+depends = ["check", "typecheck:sdk", "test"]
+
+[tasks.hooks]
+description = "Install Lefthook in the repository"
+run = "lefthook install"

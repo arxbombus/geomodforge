@@ -1,0 +1,145 @@
+{
+  "skills": {
+    "luminekit-adversarial-review": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "51eb169919aaf7c6865908541903517c60dcbddbb4744d4602a583a7779595b7",
+      "skillPath": "skills/luminekit-adversarial-review/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-agent-skills-maintenance": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "c70d53c401033060fe786dd1c60fba634314b3f96be04b663afe63c7dbf8b896",
+      "skillPath": "skills/luminekit-agent-skills-maintenance/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-arena": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "adb4d712df58e1993321ff72b0190567fed129c411a2591651f15c7d6db368e9",
+      "skillPath": "skills/luminekit-arena/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-attack-the-premise": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "1d00d661bf5671eca2f5c5ddcc6b6fe23863382f1312f45534be7b72f3d5bfc3",
+      "skillPath": "skills/luminekit-attack-the-premise/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-continue": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "6f51534d3fc7d809418119ebd2a08e91fffd5684b0eca25fe5d11271920ffbdd",
+      "skillPath": "skills/luminekit-continue/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-contract-draft": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "e38a1b68e3fb4c8ae4cc12322a3309c378d00c64e9eb13a15d02e168d320ac56",
+      "skillPath": "skills/luminekit-contract-draft/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-contract-review": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "72700bea6717ac817a29917ca7d4b8aa6d37e52963b7d50553f4806fbe30894c",
+      "skillPath": "skills/luminekit-contract-review/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-diagnose": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "4f1911069f50c31a2158ea6d2ae7a9c51b4e58b1a9c42d75fa02c2fb9e6cf989",
+      "skillPath": "skills/luminekit-diagnose/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-docs": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "a30b58d87819da93996afbc1ef80c26aaa8308ce9feced3ea30abdde80e089a1",
+      "skillPath": "skills/luminekit-docs/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-docs-maintain": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "b8cff272a9f6a253cd125c4df058e42c3fabd39969a503cf165490993397f986",
+      "skillPath": "skills/luminekit-docs-maintain/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-docs-review": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "c958a74f64c49f65a515c6e4427c453fec7f7f722995a184b062cb9534d5229a",
+      "skillPath": "skills/luminekit-docs-review/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-engineering-change": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "c772c61229760155899dd9077adc6dad2989508b1af69b0f58ec8b0276719d52",
+      "skillPath": "skills/luminekit-engineering-change/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-engineering-plan": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "7c8c2dd3f8d094f34a99fac6816f5beef9176d5c690f00db1bf172348351f58c",
+      "skillPath": "skills/luminekit-engineering-plan/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-engineering-release": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "7dafbf58e925fb93f8426ae61a63af94f12ef2153e6298ee07a9299e05cad1a7",
+      "skillPath": "skills/luminekit-engineering-release/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-engineering-review": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "b3db309910e887b45972e4d715c91e7961de7117d2b1ebd6a6bf59c4cefe9c42",
+      "skillPath": "skills/luminekit-engineering-review/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-engineering-understand": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "156bd20c2e9275e4eceb7d27a2ada22e3e7639b319ca774bd855fb3307165dc9",
+      "skillPath": "skills/luminekit-engineering-understand/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-grill": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "29be4061dbc092c78169a174bac5ddfd11d44defcfe1b120f3c125414d12b235",
+      "skillPath": "skills/luminekit-grill/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-setup": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "9b0d1486e18134e1e78703cf67653d4335ebecb864c11025dba1c074a784014d",
+      "skillPath": "skills/luminekit-setup/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-tasks": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "0c716bf496980658968d4322b3ddc01a1db6466e478f7a1067c7d4facaa29f9b",
+      "skillPath": "skills/luminekit-tasks/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    },
+    "luminekit-workflow": {
+      "commit": "809c40b63653358a318007f20a01d30ea6b69ebd",
+      "computedHash": "3647353fac0290cf25ec4741e849ce96d9c3569731b85383ac55fa2c76f6ef0b",
+      "skillPath": "skills/luminekit-workflow/SKILL.md",
+      "source": "arxbombus/luminekit",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
