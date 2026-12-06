@@ -31,8 +31,11 @@ run = "pnpm run typecheck:tooling"
 [tasks."typecheck:sdk"]
 run = "pnpm run typecheck:sdk"
 
+[tasks."typecheck:cli"]
+run = "pnpm run typecheck:cli"
+
 [tasks.test]
-description = "Build the SDK and run all tests"
+description = "Build the packages and run all tests"
 depends = ["build"]
 run = "pnpm run test"
 
@@ -42,7 +45,7 @@ alias = ["test:unit"]
 run = "pnpm run test:fast"
 
 [tasks."test:package"]
-description = "Build the SDK and run the package contract tests"
+description = "Build the packages and run the package contract tests"
 alias = ["test:integration"]
 depends = ["build"]
 run = "pnpm run test:package"
@@ -63,8 +66,8 @@ shell = "bash -c"
 run = "sh scripts/check-docs.sh"
 
 [tasks."check:all"]
-description = "Run tooling checks, SDK type-checking, and all tests"
-depends = ["check", "typecheck:sdk", "test", "check:docs"]
+description = "Run tooling checks, package type-checking, and all tests"
+depends = ["check", "typecheck:sdk", "typecheck:cli", "test", "check:docs"]
 
 [tasks.hooks]
 description = "Install Lefthook in the repository"

@@ -1,0 +1,15 @@
+{
+  "name": "@geomodkit/cli",
+  "version": "0.0.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "bin": {
+    "geomodkit": "./dist/geomodkit.js"
+  },
+  "dependencies": {
+    "ansis": "4.5.0",
+    "gunshi": "0.37.3"
+  }
+}
