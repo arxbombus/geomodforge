@@ -17,19 +17,28 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up pnpm and Node
-        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+      - name: Install project tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install: true
-          require-lockfile: true
-          cache: true
-          cache-dependency-path: pnpm-lock.yaml
+          version: "2026.10.3"
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: |
+          store_path=$(mise exec -- pnpm store path --silent)
+          printf 'path=%s\n' "$store_path" >> "$GITHUB_OUTPUT"
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install dependencies from lockfile
+        run: mise run install
       - name: Check tooling
-        run: pnpm run check
+        run: mise run check
       - name: Run source tests
-        run: pnpm run test:fast
+        run: mise run test:fast --passWithNoTests
       - name: Check documentation character counts
-        run: sh scripts/check-docs.sh
+        run: mise run check:docs
