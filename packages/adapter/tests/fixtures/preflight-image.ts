@@ -52,7 +52,13 @@ function peImage(integrity: releaseProfile["archiveIntegrity"], digest: string) 
 
 export async function fixture(
   paths: { gameRoot: string; manifestPath: string },
-  options: { duplicate?: boolean; badIntegrity?: boolean; editedAsar?: boolean } = {},
+  options: {
+    duplicate?: boolean;
+    selectedCount?: 0 | 2;
+    multiBlock?: boolean;
+    badIntegrity?: boolean;
+    editedAsar?: boolean;
+  } = {},
 ) {
   const version = "0.0.1";
   const manifest = Buffer.from('"AppState" { "appid" "1" "buildid" "2" }');
@@ -61,11 +67,14 @@ export async function fixture(
       bindingCatalog
         .filter((entry) => entry.source.path === path)
         .flatMap((entry, index) =>
-          options.duplicate && path === packedPaths[0] && index === 0
-            ? [entry.literal, entry.literal]
-            : [entry.literal],
+          entry.name === "main-game-window" && options.selectedCount !== undefined
+            ? Array<string>(options.selectedCount).fill(entry.literal)
+            : options.duplicate && path === packedPaths[0] && index === 0
+              ? [entry.literal, entry.literal]
+              : [entry.literal],
         )
-        .join("\n"),
+        .join("\n") +
+        (options.multiBlock && path === packedPaths[2] ? " ".repeat(4 * 1024 * 1024) : ""),
     );
   const worker = bindingBytes(looseWorkerPath);
   type Entry = {
@@ -73,7 +82,7 @@ export async function fixture(
     size?: number;
     offset?: string;
     unpacked?: boolean;
-    integrity?: { algorithm: string; hash: string };
+    integrity?: { algorithm: string; hash: string; blockSize: number; blocks: string[] };
   };
   const header: Entry = { files: {} };
   function add(path: string, entry: Entry) {
@@ -95,10 +104,15 @@ export async function fixture(
     ["package.json", Buffer.from(JSON.stringify({ version }))],
     ["unrelated.txt", Buffer.from("A")],
   ] as const) {
+    const blockSize = 4 * 1024 * 1024;
+    const blocks = [];
+    for (let start = 0; start < bytes.length; start += blockSize) {
+      blocks.push(sha256(bytes.subarray(start, start + blockSize)));
+    }
     add(path, {
       size: bytes.length,
       offset: String(offset),
-      integrity: { algorithm: "SHA256", hash: sha256(bytes) },
+      integrity: { algorithm: "SHA256", hash: sha256(bytes), blockSize, blocks },
     });
     parts.push(bytes);
     offset += bytes.length;

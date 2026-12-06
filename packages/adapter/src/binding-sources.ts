@@ -15,7 +15,7 @@ type AsarEntry = {
   size?: number;
   offset?: string;
   unpacked?: boolean;
-  integrity?: { algorithm?: string; hash?: string };
+  integrity?: { algorithm?: string; hash?: string; blockSize?: number; blocks?: string[] };
 };
 
 export function sha256(bytes: Buffer): string {
@@ -81,6 +81,9 @@ export async function readAsar(archive: FileHandle, size: number) {
   const json = await readRange(archive, 16, jsonSize);
   const header: AsarEntry = JSON.parse(decode(json));
   return {
+    header,
+    dataStart,
+    entryAt: (path: string) => entryAt(header, path),
     headerDigest: sha256(json),
     checkWorker(size: number) {
       const worker = entryAt(header, workerEntryPath);

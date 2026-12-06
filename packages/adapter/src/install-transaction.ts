@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { open, stat, statfs } from "node:fs/promises";
+import { type FileHandle, lstat, mkdtemp, open, rmdir, stat, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   detail,
   errorCode,
@@ -28,7 +28,10 @@ type options = {
   freeBytes?: (path: string) => Promise<bigint>;
   probeName?: () => string;
 };
-type checkedTarget = inputs & {
+export type checkedTarget = inputs & {
+  profile: releaseProfile;
+  asarSnapshot: BigIntStats;
+  workerSnapshot: BigIntStats;
   executable: string;
   asar: string;
   worker: string;
@@ -257,7 +260,15 @@ export async function withInstallTarget<T>(
       if (finalState) return finalState;
       const changed = (await recheckInputs()) ?? (await recheckVerifiedFiles());
       if (changed) return changed;
+      const asarSnapshot = snapshots.get(join(gameRoot, profile.asar.path));
+      const workerSnapshot = snapshots.get(join(gameRoot, profile.looseWorker.path));
+      if (!asarSnapshot || !workerSnapshot) {
+        return refusal("input-changed", gameRoot, "Locked snapshots are unavailable.");
+      }
       return useTarget({
+        profile,
+        asarSnapshot,
+        workerSnapshot,
         ...canonical,
         executable: checked.executable.file,
         asar: checked.asar.file,
@@ -267,4 +278,143 @@ export async function withInstallTarget<T>(
     },
     options.lockDirectory,
   );
+}
+
+export type stageDirectory = {
+  path: string;
+  openStageFile: (name: string) => Promise<FileHandle>;
+  verifyDirectory: () => Promise<void>;
+};
+
+class StageFileError extends Error {
+  readonly path: string;
+
+  constructor(path: string, cause: unknown) {
+    super(detail(cause), { cause });
+    this.path = path;
+  }
+}
+
+export async function withStageDirectory<T>(
+  target: checkedTarget,
+  useStage: (stage: stageDirectory) => Promise<T>,
+) {
+  let path = target.gameRoot;
+  let operation = "create stage directory";
+  let identity: BigIntStats | undefined;
+  type OwnedFile = { path: string; handle: FileHandle; identity?: BigIntStats };
+  const files = new Set<OwnedFile>();
+  const pending: Promise<FileHandle>[] = [];
+  const cleanupErrors: string[] = [];
+  let outcome: T | (ReturnType<typeof refusal<"stage-failed">> & { operation: string });
+
+  async function checkDirectory() {
+    const current = await lstat(path, { bigint: true });
+    if (
+      !current.isDirectory() ||
+      pathKey(dirname(path)) !== pathKey(target.gameRoot) ||
+      pathKey(await realpath(path)) !== pathKey(path) ||
+      current.dev !== target.asarSnapshot.dev ||
+      (identity && (current.dev !== identity.dev || current.ino !== identity.ino))
+    ) {
+      throw new Error("Stage directory is redirected or its identity changed.");
+    }
+    return current;
+  }
+
+  async function removeFile(file: OwnedFile, requireDirectory: boolean) {
+    try {
+      await file.handle.close();
+    } catch (error) {
+      cleanupErrors.push(`close ${file.path}: ${detail(error)}`);
+    }
+    try {
+      if (requireDirectory) await checkDirectory();
+      await unlinkOwnedFile(file.path, file.identity);
+    } catch (error) {
+      cleanupErrors.push(`unlink ${file.path}: ${detail(error)}`);
+    }
+  }
+
+  async function createFile(name: string) {
+    if (basename(name) !== name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name)) {
+      throw new StageFileError(path, new Error("Expected a stage file basename."));
+    }
+    const artifact = join(path, name);
+    try {
+      await checkDirectory();
+      const handle = await open(artifact, "wx");
+      const entry: OwnedFile = { path: artifact, handle };
+      try {
+        entry.identity = await handle.stat({ bigint: true });
+        await checkDirectory();
+        const resolved = await realpath(artifact);
+        const current = await lstat(artifact, { bigint: true });
+        if (
+          pathKey(resolved) !== pathKey(artifact) ||
+          !current.isFile() ||
+          current.dev !== entry.identity.dev ||
+          current.ino !== entry.identity.ino
+        ) {
+          throw new Error("Stage file is redirected or its identity changed.");
+        }
+        await checkDirectory();
+      } catch (error) {
+        // Without directory-relative open, a redirect can briefly receive a zero-byte
+        // file. Keep the handle from the writer and remove the file by its identity.
+        await removeFile(entry, false);
+        throw error;
+      }
+      files.add(entry);
+      return handle;
+    } catch (error) {
+      throw new StageFileError(artifact, error);
+    }
+  }
+
+  try {
+    path = await mkdtemp(join(target.gameRoot, ".geomodkit-stage-"));
+    operation = "verify stage directory";
+    identity = await checkDirectory();
+    operation = "use stage directory";
+    outcome = await useStage({
+      path,
+      openStageFile(name) {
+        const request = createFile(name);
+        pending.push(request);
+        return request;
+      },
+      async verifyDirectory() {
+        await checkDirectory();
+      },
+    });
+  } catch (error) {
+    outcome = {
+      ...refusal(
+        "stage-failed",
+        error instanceof StageFileError ? error.path : path,
+        detail(error),
+      ),
+      operation: error instanceof StageFileError ? "create stage file" : operation,
+    };
+  }
+  // Promise.all may reject while another exclusive create is still in flight.
+  await Promise.allSettled(pending);
+  for (const file of files) await removeFile(file, true);
+  if (identity) {
+    try {
+      await checkDirectory();
+      await rmdir(path);
+    } catch (error) {
+      cleanupErrors.push(`rmdir ${path}: ${detail(error)}`);
+    }
+  }
+  if (cleanupErrors.length) {
+    return {
+      ...refusal("stage-cleanup-failed", path, cleanupErrors.join("\n")),
+      operation: "clean stage directory",
+      outcome,
+    };
+  }
+  return outcome;
 }
