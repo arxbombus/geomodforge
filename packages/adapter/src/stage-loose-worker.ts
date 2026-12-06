@@ -3,8 +3,12 @@ import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { bindingCatalog, looseWorkerPath, workerEntryPath } from "./binding-catalog.ts";
 import { checkValue, InputMismatch, readWorker, sha256 } from "./binding-sources.ts";
-import type { checkedTarget, stageDirectory } from "./install-transaction.ts";
-import { detail, pathKey, realpath, refusal } from "./installer-lock.ts";
+import {
+  type checkedTarget,
+  StageDirectoryError,
+  type stageDirectory,
+} from "./install-transaction.ts";
+import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
 import { sameFileSnapshot } from "./read-only-preflight.ts";
 import { workerStagePayload } from "./worker-stage-payload.ts";
 
@@ -50,11 +54,23 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
     ...refusal("input-changed", worker, message),
     operation,
   });
+  function sourceFailure(error: unknown) {
+    const code = errorCode(error);
+    return {
+      ...refusal(
+        code === "ENOENT" || code === "ENOTDIR" ? "input-changed" : "stage-failed",
+        worker,
+        detail(error),
+      ),
+      operation,
+    };
+  }
+
   let source: Awaited<ReturnType<typeof open>>;
   try {
     source = await open(worker, "r");
   } catch (error) {
-    return changed(detail(error));
+    return sourceFailure(error);
   }
 
   async function verifySource() {
@@ -65,8 +81,8 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
         pathKey(await realpath(candidate)) === pathKey(worker) &&
         sameFileSnapshot(workerSnapshot, await stat(candidate, { bigint: true }))
       );
-    } catch {
-      return false;
+    } catch (error) {
+      return sourceFailure(error);
     }
   }
 
@@ -120,7 +136,9 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
     };
 
     operation = "recheck locked worker";
-    if (!(await verifySource())) return changed();
+    path = worker;
+    const checked = await verifySource();
+    if (checked !== true) return checked || changed();
     operation = "create stage file";
     path = stagedPath;
     const writer = await stageDir.openStageFile(name);
@@ -128,6 +146,8 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
     let written: BigIntStats;
     try {
       await writer.writeFile(candidate);
+      operation = "sync stage file";
+      await writer.sync();
       written = await writer.stat({ bigint: true });
     } finally {
       await close(writer, "close stage writer", stagedPath);
@@ -176,15 +196,26 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
 
     await stageDir.verifyDirectory();
     operation = "recheck locked worker";
-    if (!(await verifySource())) return changed();
-    return { ...plan, integrity };
+    path = worker;
+    const rechecked = await verifySource();
+    if (rechecked !== true) return rechecked || changed();
+    return { ...plan, integrity, snapshot: written };
   }
 
   async function stageOutcome() {
     try {
       return await stage();
     } catch (error) {
-      if (operation === "read locked worker" && !(await verifySource())) return changed();
+      if (error instanceof StageDirectoryError) return error.toRefusal();
+      if (operation === "read locked worker") {
+        if (error instanceof InputMismatch) {
+          return { ...changed(detail(error)), expected: error.expected, observed: error.observed };
+        }
+        const checked = await verifySource();
+        if (checked === false) return changed();
+        if (checked !== true && checked.reason === "input-changed") return checked;
+        return sourceFailure(error);
+      }
       return {
         ...refusal("stage-failed", path, detail(error)),
         operation,

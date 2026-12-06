@@ -3,7 +3,11 @@ import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { checkValue, InputMismatch, readRange } from "./binding-sources.ts";
-import type { checkedTarget, stageDirectory } from "./install-transaction.ts";
+import {
+  type checkedTarget,
+  StageDirectoryError,
+  type stageDirectory,
+} from "./install-transaction.ts";
 import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
 import { readPe } from "./pe-integrity.ts";
 import { sameFileSnapshot } from "./read-only-preflight.ts";
@@ -153,6 +157,8 @@ export async function stageIntegrityCarrier(
       operation = "write stage file";
       path = stagedPath;
       await writeAt(writer, replacement, digestOffset);
+      operation = "sync stage file";
+      await writer.sync();
       written = await writer.stat({ bigint: true });
     } finally {
       await close(writer, "close stage writer", stagedPath);
@@ -198,13 +204,14 @@ export async function stageIntegrityCarrier(
     await stageDir.verifyDirectory();
     const finalSource = await inspectSource("recheck locked executable");
     if (finalSource) return finalSource;
-    return { path: stagedPath, sizeBytes, sha256, headerJsonSha256 };
+    return { path: stagedPath, sizeBytes, sha256, headerJsonSha256, snapshot: written };
   }
 
   async function stageOutcome() {
     try {
       return await stage();
     } catch (error) {
+      if (error instanceof StageDirectoryError) return error.toRefusal();
       if (path === executable) {
         const sourceFailure = await inspectSource(operation);
         if (sourceFailure?.reason === "input-changed") return sourceFailure;

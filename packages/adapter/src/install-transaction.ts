@@ -30,6 +30,7 @@ type options = {
 };
 export type checkedTarget = inputs & {
   profile: releaseProfile;
+  rootSnapshot: BigIntStats;
   executableSnapshot: BigIntStats;
   asarSnapshot: BigIntStats;
   workerSnapshot: BigIntStats;
@@ -269,6 +270,7 @@ export async function withInstallTarget<T>(
       }
       return useTarget({
         profile,
+        rootSnapshot: identity,
         executableSnapshot,
         asarSnapshot,
         workerSnapshot,
@@ -289,6 +291,24 @@ export type stageDirectory = {
   verifyDirectory: () => Promise<void>;
 };
 
+export class StageDirectoryError extends Error {
+  readonly path: string;
+  readonly reason: "input-changed" | "stage-failed";
+  readonly operation = "verify stage directory";
+
+  constructor(path: string, cause: unknown, changed = false) {
+    super(detail(cause), { cause });
+    this.path = path;
+    const code = errorCode(cause);
+    this.reason =
+      changed || code === "ENOENT" || code === "ENOTDIR" ? "input-changed" : "stage-failed";
+  }
+
+  toRefusal() {
+    return { ...refusal(this.reason, this.path, this.message), operation: this.operation };
+  }
+}
+
 class StageFileError extends Error {
   readonly path: string;
 
@@ -300,29 +320,53 @@ class StageFileError extends Error {
 
 export async function withStageDirectory<T>(
   target: checkedTarget,
-  useStage: (stage: stageDirectory) => Promise<T>,
+  useStage: (stage: stageDirectory, retain: () => void) => Promise<T>,
+  kind: "stage" | "transaction" = "stage",
 ) {
   let path = target.gameRoot;
   let operation = "create stage directory";
   let identity: BigIntStats | undefined;
   type OwnedFile = { path: string; handle: FileHandle; identity?: BigIntStats };
   const files = new Set<OwnedFile>();
+  let retained = false;
   const pending: Promise<FileHandle>[] = [];
   const cleanupErrors: string[] = [];
-  let outcome: T | (ReturnType<typeof refusal<"stage-failed">> & { operation: string });
+  let outcome:
+    | T
+    | (ReturnType<typeof refusal<"stage-failed" | "input-changed">> & { operation: string });
 
   async function checkDirectory() {
-    const current = await lstat(path, { bigint: true });
-    if (
-      !current.isDirectory() ||
-      pathKey(dirname(path)) !== pathKey(target.gameRoot) ||
-      pathKey(await realpath(path)) !== pathKey(path) ||
-      current.dev !== target.asarSnapshot.dev ||
-      (identity && (current.dev !== identity.dev || current.ino !== identity.ino))
-    ) {
-      throw new Error("Stage directory is redirected or its identity changed.");
+    let candidate = target.gameRoot;
+    try {
+      const root = await lstat(target.gameRoot, { bigint: true });
+      if (
+        !root.isDirectory() ||
+        root.dev !== target.rootSnapshot.dev ||
+        root.ino !== target.rootSnapshot.ino ||
+        pathKey(await realpath(target.gameRoot)) !== pathKey(target.gameRoot)
+      ) {
+        throw new StageDirectoryError(candidate, "Game root identity changed.", true);
+      }
+      candidate = path;
+      const current = await lstat(path, { bigint: true });
+      if (
+        !current.isDirectory() ||
+        pathKey(dirname(path)) !== pathKey(target.gameRoot) ||
+        pathKey(await realpath(path)) !== pathKey(path) ||
+        current.dev !== target.asarSnapshot.dev ||
+        (identity && (current.dev !== identity.dev || current.ino !== identity.ino))
+      ) {
+        throw new StageDirectoryError(
+          candidate,
+          "Stage directory is redirected or its identity changed.",
+          true,
+        );
+      }
+      return current;
+    } catch (error) {
+      if (error instanceof StageDirectoryError) throw error;
+      throw new StageDirectoryError(candidate, error);
     }
-    return current;
   }
 
   async function removeFile(file: OwnedFile, requireDirectory: boolean) {
@@ -371,38 +415,48 @@ export async function withStageDirectory<T>(
       files.add(entry);
       return handle;
     } catch (error) {
+      if (kind === "transaction" && error instanceof StageDirectoryError) throw error;
       throw new StageFileError(artifact, error);
     }
   }
 
   try {
-    path = await mkdtemp(join(target.gameRoot, ".geomodkit-stage-"));
+    path = await mkdtemp(join(target.gameRoot, `.geomodkit-${kind}-`));
     operation = "verify stage directory";
     identity = await checkDirectory();
     operation = "use stage directory";
-    outcome = await useStage({
-      path,
-      openStageFile(name) {
-        const request = createFile(name);
-        pending.push(request);
-        return request;
+    outcome = await useStage(
+      {
+        path,
+        openStageFile(name) {
+          const request = createFile(name);
+          pending.push(request);
+          return request;
+        },
+        async verifyDirectory() {
+          await checkDirectory();
+        },
       },
-      async verifyDirectory() {
-        await checkDirectory();
+      () => {
+        retained = true;
       },
-    });
+    );
   } catch (error) {
-    outcome = {
-      ...refusal(
-        "stage-failed",
-        error instanceof StageFileError ? error.path : path,
-        detail(error),
-      ),
-      operation: error instanceof StageFileError ? "create stage file" : operation,
-    };
+    outcome =
+      error instanceof StageDirectoryError
+        ? error.toRefusal()
+        : {
+            ...refusal(
+              "stage-failed",
+              error instanceof StageFileError ? error.path : path,
+              detail(error),
+            ),
+            operation: error instanceof StageFileError ? "create stage file" : operation,
+          };
   }
   // Promise.all may reject while another exclusive create is still in flight.
   await Promise.allSettled(pending);
+  if (retained) return outcome;
   for (const file of files) await removeFile(file, true);
   if (identity) {
     try {

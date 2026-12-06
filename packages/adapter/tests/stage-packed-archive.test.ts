@@ -212,7 +212,7 @@ windows("refuses a redirected directory before stage artifact I/O", async () => 
   expect(
     await withInstallTarget(paths, (target) => withStageDirectory(target, use), options),
   ).toMatchObject({
-    reason: "stage-failed",
+    reason: "input-changed",
     operation: "verify stage directory",
     path: redirected,
   });

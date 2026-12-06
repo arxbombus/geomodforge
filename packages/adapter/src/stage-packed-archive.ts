@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
 import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { bindingCatalog, matchBindings, packedPaths } from "./binding-catalog.ts";
+import { bindingCatalog, matchBindings, packedPaths, workerEntryPath } from "./binding-catalog.ts";
 import { checkValue, readAsar, readPackedBindings, sha256 } from "./binding-sources.ts";
-import type { checkedTarget, stageDirectory } from "./install-transaction.ts";
+import {
+  type checkedTarget,
+  StageDirectoryError,
+  type stageDirectory,
+} from "./install-transaction.ts";
 import { detail, pathKey, realpath, refusal } from "./installer-lock.ts";
 import { sameFileSnapshot } from "./read-only-preflight.ts";
 
@@ -38,7 +42,14 @@ function frameHeader(json: Buffer) {
   return frame;
 }
 
-export async function stagePackedArchive(target: checkedTarget, stageDir: stageDirectory) {
+export async function stagePackedArchive(
+  target: checkedTarget,
+  stageDir: stageDirectory,
+  worker?: {
+    sizeBytes: number;
+    integrity: { algorithm: "SHA256"; hash: string; blockSize: number; blocks: string[] };
+  },
+) {
   const stagedPath = join(stageDir.path, "app.asar");
   const { asar, asarSnapshot, profile } = target;
   let operation = "read locked archive";
@@ -118,6 +129,14 @@ export async function stagePackedArchive(target: checkedTarget, stageDir: stageD
       replacements.set(entryPath, replacement);
     }
 
+    if (worker) {
+      const entry = archive.entryAt(workerEntryPath);
+      if (entry.unpacked !== true || entry.offset !== undefined || entry.files) {
+        throw new Error("Expected an unpacked worker file.");
+      }
+      entry.size = worker.sizeBytes;
+      entry.integrity = worker.integrity;
+    }
     const json = Buffer.from(JSON.stringify(archive.header), "utf8");
     const frame = frameHeader(json);
     const sizeBytes = frame.length + offset;
@@ -158,6 +177,8 @@ export async function stagePackedArchive(target: checkedTarget, stageDir: stageD
     for (const replacement of replacements.values()) await write(replacement);
     checkValue(sizeBytes, position, "stage write length");
 
+    operation = "sync stage file";
+    await output.sync();
     operation = "close stage file";
     const outputIdentity = await output.stat({ bigint: true });
     await output.close();
@@ -171,6 +192,18 @@ export async function stagePackedArchive(target: checkedTarget, stageDir: stageD
       checkValue(sizeBytes, Number(outputIdentity.size), "stage file length");
       const result = await readAsar(verified, sizeBytes);
       checkValue(sha256(json), result.headerDigest, "stage header hash");
+      if (worker) {
+        const entry = result.entryAt(workerEntryPath);
+        checkValue(worker.sizeBytes, entry.size ?? -1, "worker size");
+        checkValue(
+          JSON.stringify(worker.integrity),
+          JSON.stringify(entry.integrity),
+          "worker integrity",
+        );
+        if (entry.unpacked !== true || entry.offset !== undefined || entry.files) {
+          throw new Error("Invalid staged worker entry.");
+        }
+      }
       for (const [entryPath, expected] of replacements) {
         const bytes = await result.readPacked(entryPath, expected.length);
         if (!bytes.equals(expected)) throw new Error(`Staged script changed for ${entryPath}`);
@@ -205,11 +238,13 @@ export async function stagePackedArchive(target: checkedTarget, stageDir: stageD
         sizeBytes,
         sha256: sha256Written,
         headerJsonSha256: result.headerDigest,
+        snapshot: outputIdentity,
       };
     } finally {
       await verified.close();
     }
   } catch (error) {
+    if (error instanceof StageDirectoryError) return error.toRefusal();
     if (!(await sourceUnchanged(true))) return changed();
     return { ...refusal("stage-failed", path, detail(error)), operation };
   } finally {

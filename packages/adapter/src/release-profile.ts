@@ -5,6 +5,7 @@ type fileFingerprint = {
 };
 
 export type releaseProfile = {
+  adapter: { id: string; version: number };
   gameVersion: string;
   platform: "win32";
   arch: "x64";
@@ -32,6 +33,7 @@ export type releaseProfile = {
 };
 
 export const supportedRelease = {
+  adapter: { id: "geoplanetical-win32-x64", version: 1 },
   gameVersion: "1.2.2",
   platform: "win32",
   arch: "x64",

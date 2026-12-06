@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+﻿import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,7 +89,7 @@ windows(
             bytes.subarray(offset),
           ]);
           expect(actual.equals(expected)).toBe(true);
-          expect(staged).toEqual({
+          expect(staged).toMatchObject({
             path: join(stage.path, name),
             targetPath: worker,
             workerEntryPath,
@@ -263,3 +263,62 @@ windows.each(["payload", "whole file", "payload plus close failure"])(
     await cleaned();
   },
 );
+
+windows.each(["EACCES", "EIO", "ENOENT"] as const)("classifies locked worker %s", async (code) => {
+  const { run, worker } = await setup();
+  const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const cause = Object.assign(new Error(`worker access ${code}`), { code });
+  const outcome = await run((target) =>
+    withStageDirectory(target, async (stage) => {
+      if (code === "ENOENT") await actual.unlink(worker);
+      overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+        if (args[0] !== worker || args[1] !== "r") return actual.open(...args);
+        if (code === "EACCES") throw cause;
+        const file = await actual.open(...args);
+        const stat = file.stat.bind(file);
+        file.stat = vi.fn(stat).mockImplementationOnce(stat).mockRejectedValueOnce(cause);
+        return file;
+      });
+      return stageLooseWorker(target, stage);
+    }),
+  );
+  expect(outcome).toMatchObject({
+    reason: code === "ENOENT" ? "input-changed" : "stage-failed",
+    operation: code === "EIO" ? "recheck locked worker" : "open locked worker",
+    path: worker,
+    detail: code === "ENOENT" ? expect.stringContaining("ENOENT") : cause.message,
+  });
+});
+
+windows("reports locked worker digest drift when its stat is unchanged", async () => {
+  const { run, worker, bytes, cleaned } = await setup();
+  const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const changed = Buffer.from(bytes);
+  changed.writeUInt8(changed.readUInt8(0) ^ 1, 0);
+  const outcome = await run((target) =>
+    withStageDirectory(target, async (stage) => {
+      overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+        const file = await actual.open(...args);
+        if (args[0] === worker && args[1] === "r") {
+          const read = file.read.bind(file);
+          file.read = (async (buffer: Buffer, offset: number, length: number, position: number) => {
+            const result = await read(buffer, offset, length, position);
+            if (position === 0 && result.bytesRead > 0)
+              buffer.writeUInt8(changed.readUInt8(0), offset);
+            return result;
+          }) as typeof file.read;
+        }
+        return file;
+      });
+      return stageLooseWorker(target, stage);
+    }),
+  );
+  expect(outcome).toMatchObject({
+    reason: "input-changed",
+    operation: "read locked worker",
+    path: worker,
+    expected: hash(bytes),
+    observed: hash(changed),
+  });
+  await cleaned();
+});
