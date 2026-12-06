@@ -6,6 +6,6 @@
     "types": ["node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["*.config.ts", "scripts/**/*.ts"],
+  "include": ["*.config.ts", "scripts/**/*.ts", "packages/adapter/src/**/*.ts"],
   "exclude": ["**/dist/**", "**/.cache/**", "scripts/playground/**"]
 }
