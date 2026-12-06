@@ -57,9 +57,14 @@ run = "pnpm run test:watch:fast"
 description = "Lint and type-check the development tooling"
 run = "pnpm run check"
 
+[tasks."check:docs"]
+description = "Check documentation character counts"
+shell = "bash -c"
+run = "sh scripts/check-docs.sh"
+
 [tasks."check:all"]
 description = "Run tooling checks, SDK type-checking, and all tests"
-depends = ["check", "typecheck:sdk", "test"]
+depends = ["check", "typecheck:sdk", "test", "check:docs"]
 
 [tasks.hooks]
 description = "Install Lefthook in the repository"

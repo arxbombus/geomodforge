@@ -1,2 +1,17 @@
 #:schema https://docs.cocogitto.io/cog-schema.json
+branch_whitelist = ["main"]
 ignore_merge_commits = true
+from_latest_tag = false
+tag_prefix = "v"
+
+pre_bump_hooks = ["mise run check:all"]
+
+[commit_types]
+chore = { omit_from_changelog = true }
+ci = { omit_from_changelog = true }
+style = { omit_from_changelog = true }
+test = { omit_from_changelog = true }
+
+[changelog]
+path = "CHANGELOG.md"
+template = "default"

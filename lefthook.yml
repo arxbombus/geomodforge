@@ -1,8 +1,10 @@
+glob_matcher: doublestar
+
 pre-commit:
   follow: true
   commands:
     check:
-      run: mise run check
+      run: mise run check:all
 
 commit-msg:
   commands:
