@@ -25,3 +25,7 @@ Use TypeScript for framework and mod code, TSX where the module renders Solid ma
 The repository's starting configuration was adapted from the caplab-studio-ts tooling. The project uses pnpm **12.27.0**, Node **24.23.0** through `devEngines.runtime`, mise, Biome, TypeScript, tsdown and Vitest. `mise run setup` installs dependencies and the Lefthook hooks. Cocogitto is available as `cog`, and the repository uses Conventional Commits. Keep author tooling and runtime requirements distinct. The proposed support policy is in [Runtime and compatibility](plan/runtime-compatibility.md).
 
 Use the linked [documentation catalog](catalog.md) for OKF authoring and the [plan index](plan/index.md) for implementation scope.
+
+## Agent workspace
+
+Use the Git-ignored `.agent-workspace/` directory at the repository root for local work in progress and session handoffs. The ModKit implementation handoff is stored there as `orchestrator-handoff.md`. The design plan and agent roles live in the maintained documentation.

@@ -13,6 +13,7 @@ mise.local.toml
 playground/
 
 # AI
+/.agent-workspace/
 # CLAUDE.md
 # AGENTS.md
 # .agents
