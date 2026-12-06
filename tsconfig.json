@@ -7,5 +7,5 @@
     "allowImportingTsExtensions": true
   },
   "include": ["*.config.ts", "scripts/**/*.ts"],
-  "exclude": ["**/dist/**", "**/.cache/**"]
+  "exclude": ["**/dist/**", "**/.cache/**", "scripts/playground/**"]
 }
