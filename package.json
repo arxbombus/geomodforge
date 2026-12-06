@@ -12,6 +12,7 @@
     }
   },
   "scripts": {
+    "installer": "node scripts/installer.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
     "typecheck": "pnpm run typecheck:tooling && pnpm run typecheck:sdk && pnpm run typecheck:cli",

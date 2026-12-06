@@ -1,0 +1,360 @@
+import { spawnSync } from "node:child_process";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { withInstallTarget } from "../src/install-transaction.ts";
+import { refusal, withInstallerLock } from "../src/installer-lock.ts";
+import { inspectGameState } from "../src/windows-game-state.ts";
+import { fixture } from "./fixtures/preflight-image.ts";
+
+const { openOverride, cimOverride } = vi.hoisted(() => ({
+  openOverride: vi.fn(),
+  cimOverride: vi.fn(),
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    open: (...args: Parameters<typeof fs.open>) => openOverride(...args) ?? fs.open(...args),
+  };
+});
+vi.mock("node:child_process", async (original) => {
+  const child = await original<typeof import("node:child_process")>();
+  const { promisify } = await import("node:util");
+  const run = promisify(child.execFile);
+  return {
+    ...child,
+    execFile: Object.assign(() => {}, {
+      [promisify.custom]: (...args: Parameters<typeof run>) => cimOverride(...args) ?? run(...args),
+    }),
+  };
+});
+
+const windows = test.runIf(process.platform === "win32");
+const roots: string[] = [];
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function setup() {
+  const root = await mkdtemp(join(tmpdir(), "geomodkit-transaction-"));
+  roots.push(root);
+  const gameRoot = join(root, "game");
+  const { paths, profile } = await fixture({ gameRoot, manifestPath: join(root, "manifest.acf") });
+  const floor =
+    2n *
+    BigInt(profile.executable.sizeBytes + profile.asar.sizeBytes + profile.looseWorker.sizeBytes);
+  const options = {
+    profile,
+    lockDirectory: join(root, "locks"),
+    gameState: vi.fn<typeof inspectGameState>().mockResolvedValue(undefined),
+    freeBytes: vi.fn(async () => floor),
+  };
+  const use = vi.fn(async () => "ready");
+  return { root, paths, options, use, floor };
+}
+
+windows("denies junction escapes and master descendants before lock setup", async () => {
+  const { root, paths, options, use } = await setup();
+  const temp = join(root, "temp");
+  const specimen = join(temp, "specimens");
+  const master = join(specimen, "master-copy", "game");
+  await mkdir(master, { recursive: true });
+  const alias = join(temp, "escape");
+  await symlink(paths.gameRoot, alias, "junction");
+  vi.stubEnv("TEMP", temp);
+  vi.stubEnv("TMP", temp);
+  vi.stubEnv("GEOMODKIT_SPECIMEN_ROOT", specimen);
+  for (const gameRoot of [alias, master]) {
+    expect(await withInstallTarget({ ...paths, gameRoot }, use, options)).toMatchObject({
+      reason: "target-out-of-scope",
+    });
+  }
+  await expect(readdir(options.lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(options.gameState).not.toHaveBeenCalled();
+});
+
+windows("serializes junction aliases and preserves an exited holder's lock", async () => {
+  const { root, paths, options, use } = await setup();
+  const alias = join(root, "alias");
+  await symlink(paths.gameRoot, alias, "junction");
+  const entered = Promise.withResolvers<void>();
+  const leave = Promise.withResolvers<void>();
+  const owner = withInstallTarget(
+    paths,
+    async () => {
+      entered.resolve();
+      await leave.promise;
+      return "owner";
+    },
+    options,
+  );
+  await Promise.race([
+    entered.promise,
+    owner.then((result) => {
+      throw new Error(JSON.stringify(result));
+    }),
+  ]);
+  try {
+    const names = await readdir(options.lockDirectory);
+    expect(names).toHaveLength(1);
+    const contender = { ...options, freeBytes: vi.fn(async () => 0n) };
+    expect(await withInstallTarget({ ...paths, gameRoot: alias }, use, contender)).toMatchObject({
+      reason: "target-locked",
+    });
+    expect(contender.freeBytes).not.toHaveBeenCalled();
+    expect(use).not.toHaveBeenCalled();
+    expect(await readdir(options.lockDirectory)).toEqual(names);
+    leave.resolve();
+    await expect(owner).resolves.toBe("owner");
+    await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
+    const child = spawnSync(process.execPath, ["-e", ""], {
+      env: {
+        ...process.env,
+        TEMP: root,
+        TMP: root,
+        APPDATA: root,
+        LOCALAPPDATA: root,
+        USERPROFILE: root,
+      },
+    });
+    expect(child.status).toBe(0);
+    const lock = join(options.lockDirectory, names[0]);
+    await writeFile(lock, JSON.stringify({ pid: child.pid, root: paths.gameRoot }));
+    expect(await withInstallTarget(paths, use, options)).toMatchObject({
+      reason: "target-lock-stale",
+      path: lock,
+    });
+    expect(await readdir(options.lockDirectory)).toEqual(names);
+  } finally {
+    leave.resolve();
+    await owner;
+  }
+});
+
+windows("releases the lock on low space and callback errors", async () => {
+  const { paths, options, use, floor } = await setup();
+  const executable = join(paths.gameRoot, options.profile.executable.path);
+  const before = await readFile(executable);
+  options.freeBytes.mockResolvedValueOnce(floor - 1n);
+  expect(await withInstallTarget(paths, use, options)).toMatchObject({
+    reason: "insufficient-space",
+    requiredBytes: String(floor),
+    availableBytes: String(floor - 1n),
+  });
+  expect(await readFile(executable)).toEqual(before);
+  await expect(
+    withInstallTarget(
+      paths,
+      async () => {
+        throw new Error("callback failed");
+      },
+      options,
+    ),
+  ).rejects.toThrow("callback failed");
+  await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
+});
+
+windows("preserves a probe collision and refuses a game running at the final query", async () => {
+  const { paths, options, use } = await setup();
+  const path = join(paths.gameRoot, "sentinel");
+  await writeFile(path, "keep");
+  expect(
+    await withInstallTarget(paths, use, { ...options, probeName: () => "sentinel" }),
+  ).toMatchObject({ reason: "target-not-writable", path });
+  expect(await readFile(path, "utf8")).toBe("keep");
+  options.gameState
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce(refusal("game-running", paths.gameRoot, "running"));
+  expect(await withInstallTarget(paths, use, options)).toMatchObject({ reason: "game-running" });
+  expect(use).not.toHaveBeenCalled();
+  await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
+});
+
+windows("detects a replaced manifest before writable probes", async () => {
+  const { root, paths, options, use, floor } = await setup();
+  options.freeBytes.mockImplementationOnce(async () => {
+    const bytes = await readFile(paths.manifestPath);
+    await rename(paths.manifestPath, join(root, "previous.acf"));
+    await writeFile(paths.manifestPath, bytes);
+    return floor;
+  });
+  expect(await withInstallTarget(paths, use, options)).toMatchObject({ reason: "input-changed" });
+  expect(use).not.toHaveBeenCalled();
+  expect(await readdir(options.lockDirectory)).toEqual([]);
+});
+
+windows(
+  "production CIM reports the game closed",
+  async () => {
+    const { paths } = await setup();
+    await expect(
+      inspectGameState(join(paths.gameRoot, "Geoplanetical.exe")),
+    ).resolves.toBeUndefined();
+  },
+  20_000,
+);
+
+windows("releases an acquired lock when writing owner metadata fails", async () => {
+  const { paths, options, use } = await setup();
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  openOverride.mockImplementation((path, flags) => {
+    if (flags !== "wx" || !String(path).endsWith(".lock")) return;
+    return fs.open(path, flags).then((file) => {
+      vi.spyOn(file, "writeFile").mockRejectedValueOnce(new Error("metadata failed"));
+      return file;
+    });
+  });
+  try {
+    expect(await withInstallTarget(paths, use, options)).toMatchObject({
+      reason: "lock-unavailable",
+      detail: "metadata failed",
+    });
+    expect(await readdir(options.lockDirectory)).toEqual([]);
+  } finally {
+    openOverride.mockReset();
+  }
+  await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
+});
+
+windows("refuses an unwritable canonical parent and releases the lock", async () => {
+  const { paths, options, use } = await setup();
+  const parent = join(paths.gameRoot, "resources");
+  openOverride.mockImplementation((path, flags) => {
+    if (flags === "wx" && String(path).startsWith(join(parent, ".geomodkit-"))) {
+      return Promise.reject(Object.assign(new Error("access denied"), { code: "EACCES" }));
+    }
+  });
+  try {
+    expect(await withInstallTarget(paths, use, options)).toMatchObject({
+      reason: "target-not-writable",
+      path: expect.stringContaining(parent),
+    });
+    expect(await readdir(options.lockDirectory)).toEqual([]);
+    expect(use).not.toHaveBeenCalled();
+  } finally {
+    openOverride.mockReset();
+  }
+});
+
+windows.each(["CIM failed", "CIM timed out"])("fails closed when %s", async (message) => {
+  const { paths, options, use } = await setup();
+  cimOverride.mockRejectedValueOnce(
+    Object.assign(new Error(message), { killed: message.includes("timed out") }),
+  );
+  expect(
+    await withInstallTarget(paths, use, { ...options, gameState: inspectGameState }),
+  ).toMatchObject({
+    reason: "game-state-unknown",
+    detail: message,
+  });
+  expect(cimOverride.mock.lastCall?.[2]).toMatchObject({ timeout: 15_000 });
+  expect(use).not.toHaveBeenCalled();
+  expect(await readdir(options.lockDirectory)).toEqual([]);
+});
+
+windows.each(["space probe", "final game query"])(
+  "refuses an ASAR replaced during the %s",
+  async (when) => {
+    const { root, paths, options, use, floor } = await setup();
+    const asar = join(paths.gameRoot, options.profile.asar.path);
+    async function replaceAsar() {
+      const bytes = await readFile(asar);
+      await rename(asar, join(root, "previous.asar"));
+      await writeFile(asar, bytes);
+    }
+    if (when === "space probe") {
+      options.freeBytes.mockImplementationOnce(async () => {
+        await replaceAsar();
+        return floor;
+      });
+    } else {
+      options.gameState.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+        await replaceAsar();
+        return undefined;
+      });
+    }
+    expect(await withInstallTarget(paths, use, options)).toMatchObject({
+      reason: "input-changed",
+      path: asar,
+    });
+    expect(use).not.toHaveBeenCalled();
+    expect(await readdir(options.lockDirectory)).toEqual([]);
+    await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
+  },
+);
+
+windows(
+  "refuses a redirected default lock directory without writing to its destination",
+  async () => {
+    const { root, paths, use } = await setup();
+    const base = join(root, "temp");
+    const destination = join(root, "redirected");
+    await mkdir(base);
+    await mkdir(destination);
+    await symlink(destination, join(base, "geomodkit-installer-locks"), "junction");
+    expect(await withInstallerLock(paths.gameRoot, use, undefined, base)).toMatchObject({
+      reason: "lock-unavailable",
+    });
+    expect(use).not.toHaveBeenCalled();
+    expect(await readdir(destination)).toEqual([]);
+  },
+);
+
+windows("preserves a replacement at the probe path during cleanup", async () => {
+  const { root, paths, options, use } = await setup();
+  const probe = join(paths.gameRoot, "probe");
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  openOverride.mockImplementation(async (path, flags) => {
+    const handle = await fs.open(path, flags);
+    if (path === probe && flags === "wx") {
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        await rename(probe, join(root, "original-probe"));
+        await writeFile(probe, "replacement");
+      };
+    }
+    return handle;
+  });
+  try {
+    expect(
+      await withInstallTarget(paths, use, { ...options, probeName: () => "probe" }),
+    ).toMatchObject({
+      reason: "target-not-writable",
+      path: probe,
+    });
+    expect(await readFile(probe, "utf8")).toBe("replacement");
+    expect(use).not.toHaveBeenCalled();
+    expect(await readdir(options.lockDirectory)).toEqual([]);
+  } finally {
+    openOverride.mockReset();
+  }
+});
+
+windows("refuses an in-place manifest edit during the final game query", async () => {
+  const { paths, options, use } = await setup();
+  options.gameState.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+    const manifest = await readFile(paths.manifestPath, "utf8");
+    await writeFile(paths.manifestPath, manifest.replace('"buildid" "2"', '"buildid" "3"'));
+    return undefined;
+  });
+  expect(await withInstallTarget(paths, use, options)).toMatchObject({
+    reason: "input-changed",
+    path: paths.manifestPath,
+  });
+  expect(options.gameState).toHaveBeenCalledTimes(2);
+  expect(use).not.toHaveBeenCalled();
+  expect(await readdir(options.lockDirectory)).toEqual([]);
+});

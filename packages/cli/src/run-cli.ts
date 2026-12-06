@@ -11,7 +11,7 @@ export async function runCli(args: string[]) {
       {
         name: "geomodkit",
         description:
-          "Geoplanetical ModKit author tools. Players should use the standalone installer.",
+          "Geoplanetical ModKit author tools. Players should run pnpm run installer --help.",
       },
       {
         name: "geomodkit",

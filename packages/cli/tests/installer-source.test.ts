@@ -1,0 +1,108 @@
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { realpath, withInstallerLock } from "../../adapter/src/installer-lock.ts";
+import { classifyWithProfile } from "../../adapter/src/read-only-preflight.ts";
+import { fixture } from "../../adapter/tests/fixtures/preflight-image.ts";
+import { runInstaller } from "../src/run-installer.ts";
+
+const { transaction, classify } = vi.hoisted(() => ({ transaction: vi.fn(), classify: vi.fn() }));
+vi.mock("../../adapter/src/install-transaction.ts", () => ({ withInstallTarget: transaction }));
+vi.mock("../../adapter/src/read-only-preflight.ts", async (original) => ({
+  ...(await original<typeof import("../../adapter/src/read-only-preflight.ts")>()),
+  classifyPreflight: classify,
+}));
+
+const roots: string[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function sandbox() {
+  const root = await mkdtemp(join(tmpdir(), "geomodkit-installer-cli-"));
+  roots.push(root);
+  return root;
+}
+
+test("source entry point reports help, refusal and usage on the pinned runtime", async () => {
+  const root = await sandbox();
+  const env = {
+    ...process.env,
+    TEMP: root,
+    TMP: root,
+    APPDATA: root,
+    LOCALAPPDATA: root,
+    USERPROFILE: root,
+  };
+  expect(process.version).toBe("v24.23.0");
+  const flags = ["--game-root", join(root, "game"), "--manifest-path", join(root, "manifest.acf")];
+  for (const [args, code, output] of [
+    [["--help"], 0, "install"],
+    [["status", ...flags], 1, "missing-input"],
+    [["install", ...flags], 2, "check-only"],
+    [["install", ...flags, "--check-only=false"], 2, "check-only"],
+    [["install", ...flags, "--check-only=garbage"], 2, "check-only"],
+    [["status"], 2, "usage"],
+  ] as const) {
+    const child = spawnSync(process.execPath, ["scripts/installer.ts", ...args], {
+      env,
+      encoding: "utf8",
+    });
+    expect(child.stdout + child.stderr).toContain(output);
+    expect(child.status).toBe(code);
+  }
+  expect(await readdir(root)).toEqual([]);
+});
+
+async function inventory(path: string): Promise<unknown> {
+  const entries = await readdir(path, { withFileTypes: true });
+  return Promise.all(
+    entries.map(async (entry) => {
+      const child = join(path, entry.name);
+      return [entry.name, entry.isDirectory() ? await inventory(child) : await readFile(child)];
+    }),
+  );
+}
+
+test.each([false, true])(
+  "status preserves the image and active lock with edited archive %s",
+  async (editedAsar) => {
+    const root = await sandbox();
+    const { paths, profile } = await fixture(
+      { gameRoot: join(root, "game"), manifestPath: join(root, "manifest.acf") },
+      { editedAsar },
+    );
+    const locks = join(root, "locks");
+
+    await writeFile(join(root, "profile.json"), JSON.stringify(profile));
+    classify.mockImplementation((inputs) => classifyWithProfile(inputs, profile));
+    const expected = await classifyWithProfile(paths, profile);
+    const result = await withInstallerLock(
+      await realpath(paths.gameRoot),
+      async () => {
+        expect(await readdir(locks)).toHaveLength(1);
+        const before = await inventory(root);
+        const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+        expect(
+          await runInstaller([
+            "status",
+            "--game-root",
+            paths.gameRoot,
+            "--manifest-path",
+            paths.manifestPath,
+          ]),
+        ).toBe(editedAsar ? 1 : 0);
+        expect(JSON.parse(stdout.mock.calls[0][0])).toEqual(expected);
+        expect(transaction).not.toHaveBeenCalled();
+        expect(await inventory(root)).toEqual(before);
+        return "checked";
+      },
+      locks,
+    );
+    expect(result).toBe("checked");
+    expect(await readdir(locks)).toEqual([]);
+  },
+);

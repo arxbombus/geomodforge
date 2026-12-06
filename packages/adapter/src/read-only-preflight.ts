@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { BigIntStats } from "node:fs";
 import { type FileHandle, open, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type BindingRange, looseWorkerPath, matchBindings } from "./binding-catalog.ts";
@@ -104,10 +105,21 @@ export function classifyPreflight(inputs: Inputs): Promise<PreflightResult> {
   return classifyWithProfile(inputs, supportedRelease);
 }
 
-/** Adapter-internal entry point for synthetic profile tests. */
+export function sameFileSnapshot(before: BigIntStats, after: BigIntStats) {
+  return (
+    before.dev === after.dev &&
+    before.ino === after.ino &&
+    before.size === after.size &&
+    before.mtimeNs === after.mtimeNs &&
+    before.ctimeNs === after.ctimeNs
+  );
+}
+
+/** Adapter-internal classifier with optional snapshots for the installer transaction. */
 export async function classifyWithProfile(
   inputs: Inputs,
   profile: releaseProfile,
+  snapshots?: Map<string, BigIntStats>,
 ): Promise<PreflightResult> {
   let path = resolve(inputs.manifestPath);
   let mismatch: Reason = "unsupported-identity";
@@ -123,18 +135,13 @@ export async function classifyWithProfile(
       throw new Error("invalid regular file");
     verifyUnchanged.push(async () => {
       path = inputPath;
-      const same = (after: typeof before) =>
-        before.dev === after.dev &&
-        before.ino === after.ino &&
-        before.size === after.size &&
-        before.mtimeNs === after.mtimeNs &&
-        before.ctimeNs === after.ctimeNs;
       if (
-        !same(await file.stat({ bigint: true })) ||
-        !same(await stat(inputPath, { bigint: true }))
+        !sameFileSnapshot(before, await file.stat({ bigint: true })) ||
+        !sameFileSnapshot(before, await stat(inputPath, { bigint: true }))
       ) {
         throw new Error("input changed during scan");
       }
+      snapshots?.set(inputPath, before);
     });
     return { file, size: Number(before.size) };
   }

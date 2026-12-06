@@ -9,7 +9,7 @@ test("root help lists author commands and directs players to the installer", asy
     for (const command of ["init", "check", "build", "dev"]) {
       expect(help).toMatch(new RegExp(`^\\s+${command}\\s`, "m"));
     }
-    expect(help).toContain("standalone installer");
+    expect(help).toContain("pnpm run installer --help");
   } finally {
     stdout.mockRestore();
   }
