@@ -18,11 +18,15 @@ type AsarEntry = {
   integrity?: { algorithm?: string; hash?: string };
 };
 
-function sha256(bytes: Buffer): string {
+export function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function readRange(file: FileHandle, start: number, size: number): Promise<Buffer> {
+export function decode(bytes: Buffer): string {
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
+export async function readRange(file: FileHandle, start: number, size: number): Promise<Buffer> {
   const bytes = Buffer.alloc(size);
   let offset = 0;
   while (offset < size) {
@@ -43,9 +47,109 @@ function entryAt(header: AsarEntry, path: string): AsarEntry {
   return entry;
 }
 
-async function readSource<T>(path: string, read: () => Promise<T>): Promise<T> {
+export class InputMismatch extends Error {
+  readonly expected: string | number;
+  readonly observed: string | number;
+
+  constructor(expected: string | number, observed: string | number, label: string) {
+    super(`${label} mismatch`);
+    this.expected = expected;
+    this.observed = observed;
+  }
+}
+
+export function checkValue(expected: string | number, observed: string | number, label: string) {
+  if (expected !== observed) throw new InputMismatch(expected, observed, label);
+}
+
+export async function readAsar(archive: FileHandle, size: number) {
+  const prefix = await readRange(archive, 0, 16);
+  const headerSize = prefix.readUInt32LE(4);
+  const payloadSize = prefix.readUInt32LE(8);
+  const jsonSize = prefix.readInt32LE(12);
+  const dataStart = 8 + headerSize;
+  if (
+    prefix.readUInt32LE(0) !== 4 ||
+    jsonSize <= 0 ||
+    jsonSize > 16 * 1024 * 1024 ||
+    payloadSize !== 4 + Math.ceil(jsonSize / 4) * 4 ||
+    headerSize !== 4 + payloadSize ||
+    dataStart > size
+  )
+    throw new Error("invalid ASAR header lengths");
+
+  const json = await readRange(archive, 16, jsonSize);
+  const header: AsarEntry = JSON.parse(decode(json));
+  return {
+    headerDigest: sha256(json),
+    checkWorker(size: number) {
+      const worker = entryAt(header, workerEntryPath);
+      if (worker.unpacked !== true || worker.size !== size) {
+        throw new Error(`invalid unpacked ASAR entry ${workerEntryPath}`);
+      }
+    },
+    async readPacked(path: string, maxSize: number) {
+      const entry = entryAt(header, path);
+      if (
+        (entry.unpacked !== undefined && entry.unpacked !== false) ||
+        typeof entry.offset !== "string" ||
+        !/^\d+$/.test(entry.offset) ||
+        typeof entry.size !== "number" ||
+        !Number.isSafeInteger(entry.size) ||
+        entry.size < 0 ||
+        entry.size > maxSize
+      )
+        throw new Error(`invalid packed ASAR entry ${path}`);
+
+      const start = dataStart + Number(entry.offset);
+      const end = start + entry.size;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end > size) {
+        throw new Error(`out-of-file ASAR entry ${path}`);
+      }
+      const bytes = await readRange(archive, start, entry.size);
+      checkValue(
+        "SHA256",
+        entry.integrity?.algorithm ?? "",
+        `ASAR integrity algorithm for ${path}`,
+      );
+      checkValue(entry.integrity?.hash ?? "", sha256(bytes), `ASAR integrity hash for ${path}`);
+      return bytes;
+    },
+  };
+}
+
+export async function readPackedBindings(
+  archive: Awaited<ReturnType<typeof readAsar>>,
+  profile: releaseProfile,
+) {
+  checkValue(profile.asar.headerJsonSha256, archive.headerDigest, "ASAR header hash");
+  const sources = new Map<BindingSource["path"], Buffer>();
+  for (const path of packedPaths) {
+    sources.set(path, await archive.readPacked(path, 128 * 1024 * 1024));
+  }
+  archive.checkWorker(profile.looseWorker.sizeBytes);
+  return sources;
+}
+
+export async function readWorker(worker: FileHandle, size: number, profile: releaseProfile) {
+  checkValue(profile.looseWorker.sizeBytes, size, "loose worker size");
+  const contents = await readRange(worker, 0, size);
+  checkValue(profile.looseWorker.sha256, sha256(contents), "loose worker hash");
+  return contents;
+}
+
+async function readSource<T>(
+  root: string,
+  path: string,
+  read: (file: FileHandle) => Promise<T>,
+): Promise<T> {
   try {
-    return await read();
+    const file = await open(join(root, path), "r");
+    try {
+      return await read(file);
+    } finally {
+      await file.close();
+    }
   } catch (cause) {
     throw new Error(
       `Read error for ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -55,76 +159,14 @@ async function readSource<T>(path: string, read: () => Promise<T>): Promise<T> {
 }
 
 export async function readBindingSources(gameRoot: string, profile: releaseProfile) {
-  const sources = new Map<BindingSource["path"], Buffer>();
-  await readSource(profile.asar.path, async () => {
-    const archive = await open(join(gameRoot, profile.asar.path), "r");
-    try {
-      const { size } = await archive.stat();
-      if (size !== profile.asar.sizeBytes) throw new Error("ASAR size mismatch");
-
-      const prefix = await readRange(archive, 0, 16);
-      const headerSize = prefix.readUInt32LE(4);
-      const payloadSize = prefix.readUInt32LE(8);
-      const jsonSize = prefix.readInt32LE(12);
-      const dataStart = 8 + headerSize;
-      if (
-        prefix.readUInt32LE(0) !== 4 ||
-        jsonSize <= 0 ||
-        payloadSize !== 4 + Math.ceil(jsonSize / 4) * 4 ||
-        headerSize !== 4 + payloadSize ||
-        dataStart > size
-      )
-        throw new Error("invalid ASAR header lengths");
-
-      const json = await readRange(archive, 16, jsonSize);
-      if (sha256(json) !== profile.asar.headerJsonSha256)
-        throw new Error("ASAR header hash mismatch");
-      const header: AsarEntry = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(json));
-      for (const path of packedPaths) {
-        const entry = entryAt(header, path);
-        if (
-          (entry.unpacked !== undefined && entry.unpacked !== false) ||
-          typeof entry.offset !== "string" ||
-          !/^\d+$/.test(entry.offset) ||
-          typeof entry.size !== "number" ||
-          !Number.isSafeInteger(entry.size) ||
-          entry.size < 0
-        )
-          throw new Error(`invalid packed ASAR entry ${path}`);
-
-        const start = dataStart + Number(entry.offset);
-        const end = start + entry.size;
-        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end > size) {
-          throw new Error(`out-of-file ASAR entry ${path}`);
-        }
-        const bytes = await readRange(archive, start, entry.size);
-        if (entry.integrity?.algorithm !== "SHA256" || sha256(bytes) !== entry.integrity.hash) {
-          throw new Error(`ASAR integrity mismatch for ${path}`);
-        }
-        sources.set(path, bytes);
-      }
-
-      const worker = entryAt(header, workerEntryPath);
-      if (worker.unpacked !== true || worker.size !== profile.looseWorker.sizeBytes) {
-        throw new Error(`invalid unpacked ASAR entry ${workerEntryPath}`);
-      }
-    } finally {
-      await archive.close();
-    }
+  const sources = await readSource(gameRoot, profile.asar.path, async (file) => {
+    const { size } = await file.stat();
+    checkValue(profile.asar.sizeBytes, size, "ASAR size");
+    return readPackedBindings(await readAsar(file, size), profile);
   });
-
-  const { path, sizeBytes, sha256: workerHash } = profile.looseWorker;
-  const bytes = await readSource(path, async () => {
-    const worker = await open(join(gameRoot, path), "r");
-    try {
-      if ((await worker.stat()).size !== sizeBytes) throw new Error("loose worker size mismatch");
-      const contents = await readRange(worker, 0, sizeBytes);
-      if (sha256(contents) !== workerHash) throw new Error("loose worker hash mismatch");
-      return contents;
-    } finally {
-      await worker.close();
-    }
-  });
-  sources.set(looseWorkerPath, bytes);
+  const worker = await readSource(gameRoot, profile.looseWorker.path, async (file) =>
+    readWorker(file, (await file.stat()).size, profile),
+  );
+  sources.set(looseWorkerPath, worker);
   return sources;
 }
