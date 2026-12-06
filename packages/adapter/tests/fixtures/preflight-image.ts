@@ -56,6 +56,7 @@ export async function fixture(
     duplicate?: boolean;
     selectedCount?: 0 | 2;
     multiBlock?: boolean;
+    transformWorker?: (bytes: Buffer) => Buffer;
     badIntegrity?: boolean;
     editedAsar?: boolean;
   } = {},
@@ -76,7 +77,8 @@ export async function fixture(
         .join("\n") +
         (options.multiBlock && path === packedPaths[2] ? " ".repeat(4 * 1024 * 1024) : ""),
     );
-  const worker = bindingBytes(looseWorkerPath);
+  const workerBindings = bindingBytes(looseWorkerPath);
+  const worker = options.transformWorker?.(workerBindings) ?? workerBindings;
   type Entry = {
     files?: Record<string, Entry>;
     size?: number;
