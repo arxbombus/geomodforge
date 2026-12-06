@@ -42,10 +42,10 @@ export async function readPe(file: FileHandle, size: number) {
         const [position] = offsets;
         if (position === undefined || offsets.length !== 1)
           throw new Error("invalid or ambiguous PE resource range");
-        return read(position, length);
+        return { offset: position, bytes: await read(position, length) };
       }
 
-      const resources = await readRva(resourceRva, resourceSize);
+      const { bytes: resources } = await readRva(resourceRva, resourceSize);
       function range(start: number, length: number) {
         if (start + length > resources.length)
           throw new Error("out-of-directory PE resource range");
@@ -80,7 +80,8 @@ export async function readPe(file: FileHandle, size: number) {
       const data = range(select(name, expected.languageId, false, true), 16);
       const length = data.readUInt32LE(4);
       if (!length || length > 65536) throw new Error("invalid integrity payload size");
-      const records: unknown = JSON.parse(decode(await readRva(data.readUInt32LE(0), length)));
+      const payload = await readRva(data.readUInt32LE(0), length);
+      const records: unknown = JSON.parse(decode(payload.bytes));
       if (!Array.isArray(records)) throw new Error("invalid archive integrity record list");
       checkValue(1, records.length, "archive integrity record count");
       const record = records[0];
@@ -95,6 +96,7 @@ export async function readPe(file: FileHandle, size: number) {
       checkValue(expected.algorithm, record.alg, "archive integrity algorithm");
       checkValue(expected.value, record.value, "archive integrity digest");
       checkValue(headerDigest, record.value, "archive integrity ASAR header digest");
+      return payload;
     },
   };
 }

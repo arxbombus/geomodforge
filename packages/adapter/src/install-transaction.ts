@@ -30,6 +30,7 @@ type options = {
 };
 export type checkedTarget = inputs & {
   profile: releaseProfile;
+  executableSnapshot: BigIntStats;
   asarSnapshot: BigIntStats;
   workerSnapshot: BigIntStats;
   executable: string;
@@ -262,11 +263,13 @@ export async function withInstallTarget<T>(
       if (changed) return changed;
       const asarSnapshot = snapshots.get(join(gameRoot, profile.asar.path));
       const workerSnapshot = snapshots.get(join(gameRoot, profile.looseWorker.path));
-      if (!asarSnapshot || !workerSnapshot) {
+      const executableSnapshot = snapshots.get(join(gameRoot, profile.executable.path));
+      if (!asarSnapshot || !workerSnapshot || !executableSnapshot) {
         return refusal("input-changed", gameRoot, "Locked snapshots are unavailable.");
       }
       return useTarget({
         profile,
+        executableSnapshot,
         asarSnapshot,
         workerSnapshot,
         ...canonical,
