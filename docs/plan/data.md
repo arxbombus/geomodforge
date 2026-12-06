@@ -24,12 +24,12 @@ data/
   countries/
     switzerland.json
   technologies/
-    industrialTools.json
+    industrial-tools.json
   scenarios/
-    sevenRealms.json
+    seven-realms.json
 ```
 
-The first treasury example needs one record, `data/countries/switzerland.json`.
+The data slice extends the treasury example with `data/countries/switzerland.json`. The engine slice uses the existing vanilla inputs and reaches the ledger after the campaign is ready.
 
 ```json
 {
@@ -47,6 +47,10 @@ Publish the JSON schemas and reference records by game version. Editor validatio
 Resolve the active scenario and its providers first. Compose enabled compatible contributions in dependency order. Require an explicit owner for overlapping writes, delete-versus-edit collisions and competing full replacements. Then validate the assembled records across catalogs and against each active system's requirements. Report references to deleted records before a campaign starts. A local schema pass can validate fields, and the assembled check catches dependencies on data another mod removed.
 
 Derive indexes and calibration from the final input. Keep player progress in campaign state, which has its own ownership and migrations. A different world or scenario starts a new campaign unless an explicit save migration has been designed. See [Map data](map-data.md) for geometry, assets and spatial datasets, and [Scenarios and total conversions](total-conversions.md) for system and world selection.
+
+### First engine slice handoff
+
+The first activation carries the native world and its scenario/initialization identity into both realms, with a separate ordered contribution inventory. Reserve an explicit pre-initialization resolution step for content and map providers. The first slice can represent the vanilla inputs through the adapter and diagnose unsupported authored catalogs. It must keep content inputs distinct from renderer artifacts, a saved campaign and its current balance. The original `LEt.boot` branches to `loadEconomicT0Checkpoint` for a new campaign and then calls `buildWorld`. The primary treasury example uses that native boot path. When data lands, compare the independent `treasury_opening_cash` path and the already measured scratch override with the validated input/cache flow below.
 
 ## Day-zero economy checkpoint
 

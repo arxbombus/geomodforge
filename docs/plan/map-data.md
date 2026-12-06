@@ -22,13 +22,13 @@ A map needs artwork, geometry and the simulation's view of that geometry. In the
 Include the map datasets in the versioned vanilla reference. Give authors editable geometry, location and ownership records, plus the relevant source assets they can reference or replace. Keep the geographic catalog in the same folder-based [data workflow](data.md). A typical custom map could have the following structure.
 
 ```text
-data/maps/sevenRealms/
+data/maps/seven-realms/
   world.json
   provinces.geojson
   ownership.json
   cities.json
   ports.json
-  seaLanes.json
+  sea-lanes.json
   textures/
     surface.png
 ```

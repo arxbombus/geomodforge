@@ -10,6 +10,8 @@ The scratch experiments are complete enough to start a scoped implementation. AP
 - [Engine and bridge](engine-bridge.md) - Bootstrap, package activation, the game integration bindings and the boundary between the SDK and native execution.
 - [Bindings and generator](bindings-generator.md) - The hand-authored binding contract, discovery prototype and later build-adapter generation workflow.
 - [Author workflow](author-workflow.md) - Project shape, build outputs, tooling, hot reload, debugging and author-facing conventions.
+- [Author workflow details](author-workflow/index.md) - Project and build instructions, development workflow, treasury example and native packaging.
+- [Author CLI](cli.md) - Author commands, gate ownership and Windows qualification.
 - [Public API and simulation](public-api.md) - Typed views, commands, events, worker hooks and future rule replacement.
 - [Lifecycle hooks](lifecycle.md) - Native code-mod hooks, typed author entry points and proposed scheduling, ownership and ordering.
 - [Game UI](game-ui.md) - Named slots, editable layouts, full page replacement and renderer lifecycle.

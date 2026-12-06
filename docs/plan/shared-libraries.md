@@ -23,11 +23,11 @@ Authors install and import packages in an ordinary TypeScript project. ModKit bu
 
 Use three delivery paths.
 
-| Dependency                                  | Delivery                                                                                                                                             |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dependency | Delivery |
+| --- | --- |
 | Solid, the ModKit SDK and common components | Provide a tested version through the runtime. Compile against that contract and use the same Solid runtime where contexts and components are shared. |
-| Ordinary module                             | Bundle and tree-shake privately within the mod. Its version is local to that bundle.                                                                 |
-| Deliberately shared large module            | Build once for a known target, publish a versioned provider, and have consuming mods resolve that exact prebuilt artifact.                           |
+| Ordinary module | Bundle and tree-shake privately within the mod. Its version is local to that bundle. |
+| Deliberately shared large module | Build once for a known target, publish a versioned provider, and have consuming mods resolve that exact prebuilt artifact. |
 
 Two independent builds can tree-shake the same library differently. They can still each include a large common engine. Conversely, two small private imports can cost less than a single shared full distribution. Use a build size report and usage evidence to choose large share candidates. Browser-useful JS and Solid-compatible libraries can normally be bundled subject to game runtime capabilities. React-specific components require React's own runtime and integration. Platform-native Node add-ons require an Electron-compatible binary and separate platform validation, so defer them from the first supported release.
 

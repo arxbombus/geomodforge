@@ -7,7 +7,7 @@ status: draft
 sources:
 
 - id: solid-router
-  resource: https://docs.solidjs.com/solid-router/reference/components/memory-router
+  resource: https://docs.solidjs.com/routing/solid-router/setup
 - id: solid-two
   resource: https://github.com/solidjs/templates/blob/main/solid-v2/basic/README.md
 - id: native-routes
@@ -19,25 +19,24 @@ sources:
 
 Keep a game-owned navigation boundary and register mod routes with a typed config. The scratch `routes.ts` already maps a path and shortcut to a component. Grow that into route definitions with stable names, typed parameters, availability checks and host lifecycle. A route ID identifies a destination and its contract. The host owns opening, closing, back navigation, focus return and the currently active campaign context.
 
-The initial host can dispatch named routes to existing mount surfaces. Solid 2 can use `@solidjs/router`, and its memory router is a candidate for nested navigation inside a mod-owned window. Test that choice against the game host's history and mount lifecycle before adding it to the framework. Browser location and the game's navigation stay independent of a library router. See the [Solid 2 template](https://github.com/solidjs/templates/blob/main/solid-v2/basic/README.md) and [MemoryRouter reference](https://docs.solidjs.com/solid-router/reference/components/memory-router).
+The initial host can dispatch named routes to existing mount surfaces. Solid 2 can use `@solidjs/router`, and its `memoryHistory` is a candidate for nested navigation inside a mod-owned window. Test that choice against the game host's history and mount lifecycle before adding it to the framework. Browser location and the game's navigation stay independent of a library router. See the [Solid 2 template](https://github.com/solidjs/templates/blob/main/solid-v2/basic/README.md) and [router setup with `memoryHistory`](https://docs.solidjs.com/routing/solid-router/setup).
 
 ## Declare a destination and open it
 
 Use namespaced IDs for mod routes, such as `treasury-tools/treasury`. The owning mod can publish a lightweight route reference containing the ID and a parameter schema. Keep route references importable without loading components. A registered route pairs that reference with a Solid component in `routes.ts`. The author's UI registration can simply use `defineUi({ routes })`. The following names are proposed.
 
 ```ts
-// routeRefs.ts
+// route-refs.ts
 import { defineRouteRef } from "@geoplanetical-modkit/sdk/ui";
-import { treasuryParams } from "./schemas";
 
-export const treasuryRoute = defineRouteRef("treasury-tools/treasury", treasuryParams);
+export const treasuryRoute = defineRouteRef("treasury-tools/treasury");
 ```
 
 ```ts
 // routes.ts
 import { defineRoute } from "@geoplanetical-modkit/sdk/ui";
-import TreasuryPage from "./treasuryPage";
-import { treasuryRoute } from "./routeRefs";
+import TreasuryPage from "./treasury-page";
+import { treasuryRoute } from "./route-refs";
 
 export const routes = [
   defineRoute({
@@ -48,13 +47,13 @@ export const routes = [
 ];
 ```
 
-Here `treasuryParams` describes an object with a `countryKey`. The type derives from the schema, and the mounted page receives the validated params. A shared reference is more useful than a central union of every route ID in the game or Workshop. ModKit can also resolve a name at runtime for data-driven links. Those links use the same ownership, validation and availability rules.
+Omitting the parameter schema declares a route with no parameters. The first-slice project uses a parameterless reference and resolves the current player from its campaign session. A shared reference is more useful than a central union of every route ID in the game or Workshop. ModKit can also resolve a name at runtime for data-driven links. Those links use the same ownership, validation and availability rules.
 
-| Destination | Example                                           | Availability                                                                                                                        |
-| ----------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Same mod    | `navigate(treasuryRoute, { countryKey: "756" })`  | Import the local reference. The host validates the arguments and opens the registered component.                                    |
+| Destination | Example | Availability |
+| --- | --- | --- |
+| Same mod | `navigate(treasuryRoute)` | Import the local reference. The host validates the arguments and opens the registered component. |
 | Another mod | `navigate(focusTreeRoute, { countryKey: "756" })` | Import the provider's published route reference. Declare the provider in `requires`, or as optional when the caller has a fallback. |
-| Native game | `navigate(gameRoutes.stockMarket)`                | Import the supported native reference. The build adapter maps it to the existing game navigation address.                           |
+| Native game | `navigate(gameRoutes.stockMarket)` | Import the supported native reference. The build adapter maps it to the existing game navigation address. |
 
 The provider's route reference can come from a small author package that ships its declarations and a serializable route descriptor. Its registered component and lifecycle come from the enabled runtime mod. Check mod version and route capability at runtime. For optional or data-driven links, return a structured result for a missing destination, bad parameters, a screen unavailable in the current campaign or an unsupported game build. A caller can hide an optional action or display the reason. See [Mod dependencies and submods](mod-dependencies.md).
 
