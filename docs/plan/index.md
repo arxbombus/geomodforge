@@ -25,4 +25,4 @@ The scratch experiments are complete enough to start a scoped implementation. AP
 - [Prototype evidence](prototype-evidence.md) - What the treasury and Stock Market experiments demonstrated and their limits.
 - [Implementation sequence](implementation-sequence.md) - Ordered slices, prerequisites, acceptance checks and unresolved release decisions.
 
-For naming and repository tooling, use [Project conventions](../project-conventions.md). Return to the [documentation index](../index.md) for OKF navigation.
+For the implementation handoff, use [Agent roles](../agent-roles.md). For naming and repository tooling, use [Project conventions](../project-conventions.md). Return to the [documentation index](../index.md) for OKF navigation.

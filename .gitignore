@@ -9,6 +9,9 @@ mise.local.toml
 .DS_Store
 .vscode/
 
+# Playground
+playground/
+
 # AI
 # CLAUDE.md
 # AGENTS.md
