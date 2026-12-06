@@ -69,6 +69,5 @@ export const supportedRelease = {
     algorithm: "SHA256",
     value: "aed271a2cf3c1cd585aa9fc597c8e7f1dc721a46feb0b17825ad59742fd74fb4",
   },
-  // TODO(TASK-0013): Record versions measured in the unmodified baseline.
-  embeddedVersions: { electron: null, chromium: null, node: null },
+  embeddedVersions: { electron: "42.11.18", chromium: "148.0.7778.280", node: "24.19.0" },
 } as const satisfies releaseProfile;

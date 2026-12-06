@@ -55,5 +55,9 @@ test("identifies the supported Windows Steam specimen", () => {
     algorithm: "SHA256",
     value: asar.headerJsonSha256,
   });
-  expect(supportedRelease.embeddedVersions).toEqual({ electron: null, chromium: null, node: null });
+  expect(supportedRelease.embeddedVersions).toEqual({
+    electron: "42.11.18",
+    chromium: "148.0.7778.280",
+    node: "24.19.0",
+  });
 });
