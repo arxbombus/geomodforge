@@ -82,15 +82,8 @@ async function verifyPublished(fixture: Awaited<ReturnType<typeof setup>>, journ
     gameVersion: profile.gameVersion,
     steamBuildId: profile.steam.buildId,
     runtimeVersion: "0.0.0",
-    expectedAbsences: {
-      prepared: [`${basename(dirname(journalPath))}/held-executable.exe`],
-      executableHeld: [profile.executable.path],
-    },
   });
   expect(record.targets.map(({ role }) => role)).toEqual(["executable", "asar", "worker"]);
-  await expect(
-    fs.lstat(join(paths.gameRoot, record.expectedAbsences.prepared[0] ?? "")),
-  ).rejects.toMatchObject({ code: "ENOENT" });
   const stages = new Map<string, string>();
   for (const [index, target] of record.targets.entries()) {
     expect(target.targetPath).toBe(inputs[index]?.path);
@@ -238,7 +231,7 @@ windows(
   },
 );
 
-windows.each(["flush", "space", "rename", "hold", "drift"])(
+windows.each(["flush", "space", "rename", "collision", "drift"])(
   "refuses before publication on %s",
   async (failure) => {
     const data = await setup();
@@ -254,8 +247,8 @@ windows.each(["flush", "space", "rename", "hold", "drift"])(
         file.sync = async () => {
           if (failure === "flush") throw ioError("EIO");
           await sync();
-          if (failure === "hold") {
-            sentinel = join(dirname(path), "held-executable.exe");
+          if (failure === "collision") {
+            sentinel = join(dirname(path), "journal.json");
             await fs.writeFile(sentinel, "sentinel");
           }
           if (failure === "drift") await fs.writeFile(executable, "external edit");
@@ -273,9 +266,13 @@ windows.each(["flush", "space", "rename", "hold", "drift"])(
       flush: { reason: "stage-failed", operation: "sync journal" },
       space: { reason: "insufficient-space", operation: "check backup and journal space" },
       rename: { reason: "stage-failed", operation: "publish journal" },
-      hold: {
+      collision: {
         reason: "stage-cleanup-failed",
-        outcome: { reason: "stage-failed", operation: "verify reserved path absence" },
+        outcome: {
+          reason: "input-changed",
+          operation: "verify reserved path absence",
+          path: sentinel,
+        },
       },
       drift: { reason: "input-changed", operation: "verify file snapshot" },
     };
@@ -286,7 +283,7 @@ windows.each(["flush", "space", "rename", "hold", "drift"])(
     );
     if (sentinel && transaction) {
       expect(directories).toEqual([basename(transaction)]);
-      expect(await fs.readdir(transaction)).toEqual(["held-executable.exe"]);
+      expect(await fs.readdir(transaction)).toEqual(["journal.json"]);
       expect(await fs.readFile(sentinel, "utf8")).toBe("sentinel");
     } else {
       expect(directories).toEqual([]);
@@ -359,16 +356,18 @@ windows.each(["root replacement", "journal disappearance", "journal EIO", "root 
       if (fault === "journal disappearance") await fs.unlink(to);
     });
     const rootFault = fault.startsWith("root");
+    const cause = ioError(fault === "journal disappearance" ? "ENOENT" : "EIO");
     hooks.lstat.mockImplementation((path: string) => {
       if (
         journalPath &&
-        fault.endsWith("EIO") &&
+        (fault.endsWith("EIO") || fault === "journal disappearance") &&
         path === (rootFault ? data.paths.gameRoot : journalPath)
       ) {
-        throw ioError("EIO");
+        throw cause;
       }
     });
     const outcome = await data.prepare();
+    if (fault !== "root replacement") expect("cause" in outcome && outcome.cause).toBe(cause);
     expect(journalPath).not.toBe("");
     expect(outcome).toMatchObject({
       reason: fault.endsWith("EIO") ? "stage-failed" : "input-changed",
@@ -385,11 +384,12 @@ windows.each(["root replacement", "journal disappearance", "journal EIO", "root 
   },
 );
 
-windows.each(["ENOSPC", "growth"] as const)(
+windows.each(["ENOSPC", "growth", "ENOENT", "ENOTDIR"] as const)(
   "cleans partial transaction backup on %s",
   async (fault) => {
     const data = await setup();
     const sourcePath = join(data.paths.gameRoot, data.profile.executable.path);
+    const cause = ioError(fault);
     let backupPath: string | undefined;
     let written = 0;
     let oversizedProbe = false;
@@ -397,14 +397,16 @@ windows.each(["ENOSPC", "growth"] as const)(
       const file = await actual.open(...args);
       const path = String(args[0]);
       if (
-        fault === "growth" &&
+        fault !== "ENOSPC" &&
         path === sourcePath &&
         args[1] === "r" &&
         backupPath === undefined
       ) {
         const read = file.read.bind(file);
         file.read = (async (buffer: Buffer, offset: number, length: number, position: number) => {
+          if (backupPath && fault === "ENOENT") throw cause;
           if (backupPath && position === data.profile.executable.sizeBytes) {
+            if (fault === "ENOTDIR") throw cause;
             oversizedProbe = true;
             expect(length).toBe(1);
             buffer.writeUInt8(1, offset);
@@ -419,7 +421,7 @@ windows.each(["ENOSPC", "growth"] as const)(
         backupPath = path;
         const write = file.write.bind(file);
         file.write = (async (buffer: Buffer, offset: number, length: number, position: number) => {
-          if (fault === "ENOSPC" && written > 0) throw ioError("ENOSPC");
+          if (fault === "ENOSPC" && written > 0) throw cause;
           const result = await write(buffer, offset, fault === "ENOSPC" ? 1 : length, position);
           written += result.bytesWritten;
           return result;
@@ -431,16 +433,24 @@ windows.each(["ENOSPC", "growth"] as const)(
     expect(backupPath).toBeDefined();
     if (fault === "ENOSPC") {
       expect(written).toBe(1);
+      expect("cause" in outcome && outcome.cause).toBe(cause);
       expect(outcome).toMatchObject({
         reason: "stage-failed",
         operation: "write backup",
         path: backupPath,
         detail: "ENOSPC",
       });
-    } else {
+    } else if (fault === "growth") {
       expect(oversizedProbe).toBe(true);
       expect(written).toBe(data.profile.executable.sizeBytes);
       expect(outcome).toMatchObject({ reason: "input-changed", path: sourcePath });
+    } else {
+      expect(outcome).toMatchObject({
+        reason: "input-changed",
+        operation: "read verified file",
+        path: sourcePath,
+      });
+      expect("cause" in outcome && outcome.cause).toBe(cause);
     }
     expect(
       (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
@@ -452,3 +462,32 @@ windows.each(["ENOSPC", "growth"] as const)(
     expect(current.map(hash)).toEqual(data.originals.map(hash));
   },
 );
+
+windows("preserves a directory close fault before journal publication", async () => {
+  const data = await setup();
+  const cause = ioError("EIO");
+  hooks.open.mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+    const handle = await actual.open(...args);
+    if (args[0] === data.paths.gameRoot && args[1] === "r") {
+      const close = handle.close.bind(handle);
+      vi.spyOn(handle, "close").mockImplementationOnce(async () => {
+        await close();
+        throw cause;
+      });
+    }
+    return handle;
+  });
+  const outcome = await data.prepare();
+  expect(outcome).toMatchObject({
+    reason: "stage-failed",
+    operation: "close file",
+    path: data.paths.gameRoot,
+  });
+  expect("cause" in outcome && outcome.cause).toBe(cause);
+  expect(outcome).not.toHaveProperty("closeFailures");
+  expect(outcome).not.toHaveProperty("journalPath");
+  const current = await Promise.all(
+    data.inputs.map(({ path }) => fs.readFile(join(data.paths.gameRoot, path))),
+  );
+  expect(current.map(hash)).toEqual(data.originals.map(hash));
+});

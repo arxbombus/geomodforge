@@ -4,12 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { bindingCatalog, workerEntryPath } from "../src/binding-catalog.ts";
+import { InputMismatch, readWorker } from "../src/binding-sources.ts";
 import { withInstallTarget, withStageDirectory } from "../src/install-transaction.ts";
 import { stageLooseWorker } from "../src/stage-loose-worker.ts";
 import { workerStagePayload } from "../src/worker-stage-payload.ts";
 import { fixture } from "./fixtures/preflight-image.ts";
 
 const overrideOpen = vi.hoisted(() => vi.fn());
+vi.mock(import("../src/binding-sources.ts"), async (original) => {
+  const sources = await original();
+  return { ...sources, readWorker: vi.fn(sources.readWorker) };
+});
 vi.mock("../src/worker-stage-payload.ts", { spy: true });
 vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
@@ -24,6 +29,7 @@ const roots: string[] = [];
 afterEach(async () => {
   overrideOpen.mockReset();
   vi.mocked(workerStagePayload).mockReset();
+  vi.mocked(readWorker).mockReset();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -179,6 +185,7 @@ windows("rejects a same-length change to the payload and permits retry", async (
     path: worker,
     expected: hash(payload),
     observed: hash(changed),
+    cause: expect.any(Error),
   });
   await cleaned();
   expect(
@@ -205,6 +212,7 @@ windows.each(["payload", "whole file", "payload plus close failure"])(
     const { run, bytes, cleaned } = await setup();
     const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
     let path = "";
+    const closeCause = new Error("injected verifier close failure");
     let expected = "";
     let observed = "";
     const result = await run((target) =>
@@ -232,7 +240,7 @@ windows.each(["payload", "whole file", "payload plus close failure"])(
               const close = verifier.close.bind(verifier);
               vi.spyOn(verifier, "close").mockImplementationOnce(async () => {
                 await close();
-                throw new Error("injected verifier close failure");
+                throw closeCause;
               });
             }
             return verifier;
@@ -255,9 +263,7 @@ windows.each(["payload", "whole file", "payload plus close failure"])(
     expect(observed).not.toBe(expected);
     if (kind === "payload plus close failure") {
       expect(result).toMatchObject({
-        closeFailures: [
-          { operation: "close stage verifier", path, detail: "injected verifier close failure" },
-        ],
+        closeFailures: [{ operation: "close stage verifier", path, cause: closeCause }],
       });
     }
     await cleaned();
@@ -265,15 +271,14 @@ windows.each(["payload", "whole file", "payload plus close failure"])(
 );
 
 windows.each(["EACCES", "EIO", "ENOENT"] as const)("classifies locked worker %s", async (code) => {
-  const { run, worker } = await setup();
+  const { run, worker, cleaned } = await setup();
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   const cause = Object.assign(new Error(`worker access ${code}`), { code });
   const outcome = await run((target) =>
     withStageDirectory(target, async (stage) => {
-      if (code === "ENOENT") await actual.unlink(worker);
       overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
         if (args[0] !== worker || args[1] !== "r") return actual.open(...args);
-        if (code === "EACCES") throw cause;
+        if (code !== "EIO") throw cause;
         const file = await actual.open(...args);
         const stat = file.stat.bind(file);
         file.stat = vi.fn(stat).mockImplementationOnce(stat).mockRejectedValueOnce(cause);
@@ -286,13 +291,19 @@ windows.each(["EACCES", "EIO", "ENOENT"] as const)("classifies locked worker %s"
     reason: code === "ENOENT" ? "input-changed" : "stage-failed",
     operation: code === "EIO" ? "recheck locked worker" : "open locked worker",
     path: worker,
-    detail: code === "ENOENT" ? expect.stringContaining("ENOENT") : cause.message,
+    detail: cause.message,
   });
+  expect("cause" in outcome && outcome.cause).toBe(cause);
+  await cleaned();
 });
 
 windows("reports locked worker digest drift when its stat is unchanged", async () => {
   const { run, worker, bytes, cleaned } = await setup();
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const originalReadWorker = (
+    await vi.importActual<typeof import("../src/binding-sources.ts")>("../src/binding-sources.ts")
+  ).readWorker;
+  let mismatch: unknown;
   const changed = Buffer.from(bytes);
   changed.writeUInt8(changed.readUInt8(0) ^ 1, 0);
   const outcome = await run((target) =>
@@ -310,9 +321,19 @@ windows("reports locked worker digest drift when its stat is unchanged", async (
         }
         return file;
       });
+      vi.mocked(readWorker).mockImplementationOnce(async (...args) => {
+        try {
+          return await originalReadWorker(...args);
+        } catch (error) {
+          mismatch = error;
+          throw error;
+        }
+      });
       return stageLooseWorker(target, stage);
     }),
   );
+  expect(mismatch).toBeInstanceOf(InputMismatch);
+  expect("cause" in outcome && outcome.cause).toBe(mismatch);
   expect(outcome).toMatchObject({
     reason: "input-changed",
     operation: "read locked worker",
@@ -322,3 +343,73 @@ windows("reports locked worker digest drift when its stat is unchanged", async (
   });
   await cleaned();
 });
+
+windows.each(["create", "write", "close", "stat"] as const)(
+  "retains the cause of a staged file %s fault",
+  async (fault) => {
+    const { run, cleaned, worker } = await setup();
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const cause = Object.assign(new Error(fault), {
+      code: fault === "create" ? "EEXIST" : "EIO",
+    });
+    let stagedPath = "";
+    let verifierClosed = false;
+    const sourceClosed = vi.fn();
+    const lateRecheck = vi.fn(() => {
+      throw new Error("late directory check");
+    });
+    const outcome = await run((target) =>
+      withStageDirectory(target, async (stage) => {
+        stagedPath = join(stage.path, name);
+        overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+          if (args[0] === worker && args[1] === "r") {
+            const source = await actual.open(...args);
+            const close = source.close.bind(source);
+            vi.spyOn(source, "close").mockImplementationOnce(async () => {
+              await close();
+              sourceClosed(verifierClosed);
+            });
+            return source;
+          }
+          if (args[0] !== stagedPath) return actual.open(...args);
+          if (fault === "create" && args[1] === "wx") throw cause;
+          const file = await actual.open(...args);
+          if (fault === "write" && args[1] === "wx")
+            vi.spyOn(file, "writeFile").mockRejectedValueOnce(cause);
+          if (fault === "stat" && args[1] === "wx") {
+            const stat = file.stat.bind(file);
+            vi.spyOn(file, "stat").mockImplementationOnce(stat).mockRejectedValueOnce(cause);
+          }
+          if (fault === "close" && args[1] === "r") {
+            const close = file.close.bind(file);
+            vi.spyOn(file, "close").mockImplementationOnce(async () => {
+              await close();
+              verifierClosed = true;
+              throw cause;
+            });
+          }
+          return file;
+        });
+        return stageLooseWorker(target, {
+          ...stage,
+          async verifyDirectory() {
+            if (verifierClosed) lateRecheck();
+            await stage.verifyDirectory();
+          },
+        });
+      }),
+    );
+    const operation = {
+      create: "create stage file",
+      write: "write stage file",
+      close: "close stage verifier",
+      stat: "stat stage file",
+    }[fault];
+    expect(outcome).toMatchObject({ reason: "stage-failed", operation, path: stagedPath });
+    expect("cause" in outcome && outcome.cause).toBe(cause);
+    expect(outcome).not.toHaveProperty("closeFailures");
+    expect(sourceClosed).toHaveBeenCalledExactlyOnceWith(fault === "close");
+    expect(lateRecheck).not.toHaveBeenCalled();
+    await cleaned();
+  },
+);

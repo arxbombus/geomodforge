@@ -305,11 +305,15 @@ export class StageDirectoryError extends Error {
   }
 
   toRefusal() {
-    return { ...refusal(this.reason, this.path, this.message), operation: this.operation };
+    return {
+      ...refusal(this.reason, this.path, this.message),
+      operation: this.operation,
+      cause: this.cause,
+    };
   }
 }
 
-class StageFileError extends Error {
+export class StageFileError extends Error {
   readonly path: string;
 
   constructor(path: string, cause: unknown) {
@@ -415,7 +419,7 @@ export async function withStageDirectory<T>(
       files.add(entry);
       return handle;
     } catch (error) {
-      if (kind === "transaction" && error instanceof StageDirectoryError) throw error;
+      if (error instanceof StageDirectoryError) throw error;
       throw new StageFileError(artifact, error);
     }
   }
@@ -452,6 +456,7 @@ export async function withStageDirectory<T>(
               detail(error),
             ),
             operation: error instanceof StageFileError ? "create stage file" : operation,
+            cause: error instanceof StageFileError ? error.cause : error,
           };
   }
   // Promise.all may reject while another exclusive create is still in flight.

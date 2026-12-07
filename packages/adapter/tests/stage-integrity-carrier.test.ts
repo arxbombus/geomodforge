@@ -195,7 +195,11 @@ windows.each(["inside", "outside"])("rejects readback tampering %s the digest", 
       return handle;
     })();
   });
-  expect(await staged()).toMatchObject({ reason: "stage-failed", operation: "verify stage file" });
+  expect(await staged()).toMatchObject({
+    reason: "stage-failed",
+    operation: "verify stage file",
+    cause: expect.any(Error),
+  });
   await cleaned();
 });
 
@@ -263,6 +267,7 @@ windows.each([
     }),
   );
   expect(result).toMatchObject({ reason: "stage-failed", path: exe, operation, detail: code });
+  expect("cause" in result && result.cause).toBe(error);
   await cleaned();
 });
 
@@ -271,6 +276,7 @@ windows("cleans up a partial write and succeeds on retry", async () => {
     Buffer.concat([bytes, Buffer.alloc(4 * 1024 * 1024)]),
   );
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const writeCause = new Error("ENOSPC");
   let stagedPath: string | undefined;
   overrideOpen.mockImplementation((path, flags) => {
     if (flags !== "wx" || !String(path).endsWith(name)) return;
@@ -279,12 +285,13 @@ windows("cleans up a partial write and succeeds on retry", async () => {
       const write = handle.write.bind(handle);
       vi.spyOn(handle, "write").mockImplementationOnce(async () => {
         await write(Buffer.from("partial"), 0, 7, 0);
-        throw new Error("ENOSPC");
+        throw writeCause;
       });
       return handle;
     });
   });
   const failure = await staged();
+  expect("cause" in failure && failure.cause).toBe(writeCause);
   expect(stagedPath).toEqual(expect.any(String));
   expect(failure).toMatchObject({
     reason: "stage-failed",
@@ -315,4 +322,96 @@ windows("preserves an exclusive-create collision and releases the lock", async (
   });
   expect(await readFile(collision, "utf8")).toBe("keep");
   await cleaned(undefined, true);
+});
+
+windows.each(["sync", "close", "stat"] as const)(
+  "retains the cause of a staged file %s fault",
+  async (fault) => {
+    const { run, cleaned, exe } = await setup();
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const cause = Object.assign(new Error(fault), {
+      code: "EIO",
+    });
+    let stagedPath = "";
+    let verifierClosed = false;
+    const sourceClosed = vi.fn();
+    const lateRecheck = vi.fn(() => {
+      throw new Error("late directory check");
+    });
+    const outcome = await run((target) =>
+      withStageDirectory(target, async (stage) => {
+        stagedPath = join(stage.path, name);
+        overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+          if (args[0] === exe && args[1] === "r") {
+            const source = await actual.open(...args);
+            const close = source.close.bind(source);
+            vi.spyOn(source, "close").mockImplementationOnce(async () => {
+              await close();
+              sourceClosed(verifierClosed);
+            });
+            return source;
+          }
+          if (args[0] !== stagedPath) return actual.open(...args);
+          const file = await actual.open(...args);
+          if (fault === "sync" && args[1] === "wx")
+            vi.spyOn(file, "sync").mockRejectedValueOnce(cause);
+          if (fault === "stat" && args[1] === "wx") {
+            const stat = file.stat.bind(file);
+            vi.spyOn(file, "stat").mockImplementationOnce(stat).mockRejectedValueOnce(cause);
+          }
+          if (fault === "close" && args[1] === "r") {
+            const close = file.close.bind(file);
+            vi.spyOn(file, "close").mockImplementationOnce(async () => {
+              await close();
+              verifierClosed = true;
+              throw cause;
+            });
+          }
+          return file;
+        });
+        return stageIntegrityCarrier(
+          target,
+          {
+            ...stage,
+            async verifyDirectory() {
+              if (verifierClosed) lateRecheck();
+              await stage.verifyDirectory();
+            },
+          },
+          digest,
+        );
+      }),
+    );
+    const operation = {
+      sync: "sync stage file",
+      close: "close stage verifier",
+      stat: "stat stage file",
+    }[fault];
+    expect(outcome).toMatchObject({ reason: "stage-failed", operation, path: stagedPath });
+    expect("cause" in outcome && outcome.cause).toBe(cause);
+    expect(outcome).not.toHaveProperty("closeFailures");
+    expect(sourceClosed).toHaveBeenCalledExactlyOnceWith(fault === "close");
+    expect(lateRecheck).not.toHaveBeenCalled();
+    await cleaned();
+  },
+);
+
+windows("classifies an original digest mismatch after successful preflight", async () => {
+  const { run, exe, cleaned } = await setup();
+  const outcome = await run((target) =>
+    withStageDirectory(target, (stage) => {
+      const profile = {
+        ...target.profile,
+        archiveIntegrity: { ...target.profile.archiveIntegrity, value: digest },
+      };
+      return stageIntegrityCarrier({ ...target, profile }, stage, digest);
+    }),
+  );
+  expect(outcome).toMatchObject({
+    reason: "input-changed",
+    path: exe,
+    operation: "read locked executable",
+    cause: expect.any(Error),
+  });
+  await cleaned();
 });

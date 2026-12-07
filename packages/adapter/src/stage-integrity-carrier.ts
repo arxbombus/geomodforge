@@ -6,6 +6,7 @@ import { checkValue, InputMismatch, readRange } from "./binding-sources.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
+  StageFileError,
   type stageDirectory,
 } from "./install-transaction.ts";
 import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
@@ -42,20 +43,24 @@ export async function stageIntegrityCarrier(
   const stagedPath = join(stageDir.path, name);
   let operation = "validate staged header digest";
   let path = executable;
-  const closeFailures: { operation: string; path: string; detail: string }[] = [];
+  const closeFailures: { operation: string; path: string; cause: unknown }[] = [];
 
   async function close(handle: FileHandle, operation: string, path: string) {
     try {
       await handle.close();
     } catch (error) {
-      closeFailures.push({ operation, path, detail: detail(error) });
+      closeFailures.push({ operation, path, cause: error });
     }
   }
 
   function sourceAccessFailure(error: unknown, operation: string) {
     const code = errorCode(error);
     const reason = code === "ENOENT" || code === "ENOTDIR" ? "input-changed" : "stage-failed";
-    return { ...refusal(reason, executable, detail(error)), operation };
+    return {
+      ...refusal(reason, executable, detail(error)),
+      operation,
+      cause: error,
+    };
   }
   if (!isDigest(headerJsonSha256)) {
     return {
@@ -159,14 +164,16 @@ export async function stageIntegrityCarrier(
       await writeAt(writer, replacement, digestOffset);
       operation = "sync stage file";
       await writer.sync();
+      operation = "stat stage file";
       written = await writer.stat({ bigint: true });
     } finally {
       await close(writer, "close stage writer", stagedPath);
     }
-    const writerCloseFailure = closeFailures[0];
+    const writerCloseFailure = closeFailures.shift();
     if (writerCloseFailure) {
       return {
-        ...refusal("stage-failed", stagedPath, writerCloseFailure.detail),
+        ...refusal("stage-failed", stagedPath, detail(writerCloseFailure.cause)),
+        cause: writerCloseFailure.cause,
         operation: writerCloseFailure.operation,
       };
     }
@@ -200,6 +207,13 @@ export async function stageIntegrityCarrier(
     } finally {
       await close(verifier, "close stage verifier", stagedPath);
     }
+    const verifierCloseFailure = closeFailures.shift();
+    if (verifierCloseFailure) {
+      return {
+        ...refusal("stage-failed", stagedPath, detail(verifierCloseFailure.cause)),
+        ...verifierCloseFailure,
+      };
+    }
 
     await stageDir.verifyDirectory();
     const finalSource = await inspectSource("recheck locked executable");
@@ -213,12 +227,24 @@ export async function stageIntegrityCarrier(
     } catch (error) {
       if (error instanceof StageDirectoryError) return error.toRefusal();
       if (path === executable) {
-        const sourceFailure = await inspectSource(operation);
-        if (sourceFailure?.reason === "input-changed") return sourceFailure;
+        if (error instanceof InputMismatch) {
+          return {
+            ...refusal("input-changed", path, detail(error)),
+            operation,
+            cause: error,
+            expected: error.expected,
+            observed: error.observed,
+          };
+        }
+        const access = sourceAccessFailure(error, operation);
+        if (access.reason === "input-changed") return access;
+        const changed = await inspectSource(operation);
+        if (changed?.reason === "input-changed") return { ...changed, cause: error };
       }
       return {
         ...refusal("stage-failed", path, detail(error)),
         operation,
+        cause: error instanceof StageFileError ? error.cause : error,
         ...(error instanceof InputMismatch
           ? { expected: error.expected, observed: error.observed }
           : {}),
@@ -229,12 +255,13 @@ export async function stageIntegrityCarrier(
   }
 
   const outcome = await stageOutcome();
-  const firstCloseFailure = closeFailures[0];
+  const [firstCloseFailure, ...secondary] = closeFailures;
   if (!firstCloseFailure) return outcome;
   if ("status" in outcome) return { ...outcome, closeFailures };
   return {
-    ...refusal("stage-failed", firstCloseFailure.path, firstCloseFailure.detail),
+    ...refusal("stage-failed", firstCloseFailure.path, detail(firstCloseFailure.cause)),
     operation: firstCloseFailure.operation,
-    closeFailures,
+    cause: firstCloseFailure.cause,
+    ...(secondary.length ? { closeFailures: secondary } : {}),
   };
 }

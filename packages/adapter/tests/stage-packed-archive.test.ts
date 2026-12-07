@@ -262,15 +262,35 @@ windows.each(["collision", "replacement"])("preserves a stage basename %s", asyn
 });
 
 windows("cleans an owned partial stage after ENOSPC and permits retry", async () => {
-  const { paths, options, unchanged } = await setup();
+  const { paths, options, unchanged, archive } = await setup();
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const primary = Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+  const writerCause = new Error("writer close");
+  const sourceCause = new Error("source close");
+  let stagedPath = "";
   overrideOpen.mockImplementation((path, flags) => {
-    if (flags === "wx" && String(path).endsWith("app.asar")) {
+    if (path === archive && flags === "r") {
       return actual.open(path, flags).then((handle) => {
+        const close = handle.close.bind(handle);
+        vi.spyOn(handle, "close").mockImplementationOnce(async () => {
+          await close();
+          throw sourceCause;
+        });
+        return handle;
+      });
+    }
+    if (flags === "wx" && String(path).endsWith("app.asar")) {
+      stagedPath = path;
+      return actual.open(path, flags).then((handle) => {
+        const close = handle.close.bind(handle);
+        vi.spyOn(handle, "close").mockImplementationOnce(async () => {
+          await close();
+          throw writerCause;
+        });
         const write = handle.write.bind(handle);
         vi.spyOn(handle, "write").mockImplementationOnce(async () => {
           await write(Buffer.from("partial"), 0, 7, 0);
-          throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+          throw primary;
         });
         return handle;
       });
@@ -282,10 +302,17 @@ windows("cleans an owned partial stage after ENOSPC and permits retry", async ()
       (target) => withStageDirectory(target, (stage) => stagePackedArchive(target, stage)),
       options,
     );
-  expect(await run()).toMatchObject({
+  const outcome = await run();
+  expect("cause" in outcome && outcome.cause).toBe(primary);
+  expect(outcome).toMatchObject({
     reason: "stage-failed",
     operation: "write stage file",
     detail: "ENOSPC",
+    path: stagedPath,
+    closeFailures: [
+      { operation: "close stage file", path: stagedPath, cause: writerCause },
+      { operation: "close locked archive", path: archive, cause: sourceCause },
+    ],
   });
   await unchanged();
   overrideOpen.mockReset();
@@ -350,8 +377,8 @@ windows("refuses a redirect between directory validation and exclusive creation"
   expect(result).toMatchObject({
     reason: "stage-cleanup-failed",
     outcome: {
-      reason: "stage-failed",
-      operation: "create stage file",
+      reason: "input-changed",
+      operation: "verify stage directory",
       detail: expect.stringContaining("redirected"),
     },
   });
@@ -361,5 +388,132 @@ windows("refuses a redirect between directory validation and exclusive creation"
   expect(await readFile(join(destination, "sentinel"), "utf8")).toBe("keep");
   expect(await readdir(originalDirectory)).toEqual([]);
   await rm(stagePath);
+  await unchanged();
+});
+
+windows.each(["close", "stat output"] as const)(
+  "retains the cause of a staged file %s fault",
+  async (fault) => {
+    const { paths, options, unchanged: cleaned } = await setup();
+    const run = <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
+      withInstallTarget(paths, use, options);
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const cause = Object.assign(new Error(fault), {
+      code: "EIO",
+    });
+    let stagedPath = "";
+    const outcome = await run((target) =>
+      withStageDirectory(target, async (stage) => {
+        stagedPath = join(stage.path, "app.asar");
+        overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+          if (args[0] !== stagedPath) return actual.open(...args);
+          const file = await actual.open(...args);
+          if (fault === "stat output" && args[1] === "wx") {
+            const stat = file.stat.bind(file);
+            vi.spyOn(file, "stat").mockImplementationOnce(stat).mockRejectedValueOnce(cause);
+          }
+          if (fault === "close" && args[1] === "r") {
+            const close = file.close.bind(file);
+            vi.spyOn(file, "close").mockImplementationOnce(async () => {
+              await close();
+              throw cause;
+            });
+          }
+          return file;
+        });
+        return stagePackedArchive(target, stage);
+      }),
+    );
+    const operation = { close: "close verified stage file", "stat output": "stat stage file" }[
+      fault
+    ];
+    expect(outcome).toMatchObject({ reason: "stage-failed", operation, path: stagedPath });
+    expect("cause" in outcome && outcome.cause).toBe(cause);
+    expect(outcome).not.toHaveProperty("closeFailures");
+    await cleaned();
+  },
+);
+
+windows.each([
+  ["open", "EIO", "open locked archive", "stage-failed"],
+  ["stat", "ENOENT", "stat locked archive", "input-changed"],
+  ["stream", "EIO", "read locked archive", "stage-failed"],
+] as const)(
+  "attributes an archive %s failure to the source",
+  async (fault, code, operation, reason) => {
+    const { paths, options, archive, unchanged } = await setup();
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const cause = Object.assign(new Error(code), { code });
+    const close = vi.fn();
+    let write: ReturnType<typeof vi.spyOn> | undefined;
+    const outcome = await withInstallTarget(
+      paths,
+      (target) =>
+        withStageDirectory(target, (stage) => {
+          overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+            if (
+              fault === "stream" &&
+              args[0] === join(stage.path, "app.asar") &&
+              args[1] === "wx"
+            ) {
+              const output = await actual.open(...args);
+              write = vi.spyOn(output, "write");
+              return output;
+            }
+            if (args[0] !== archive || args[1] !== "r") return actual.open(...args);
+            if (fault === "open") throw cause;
+            const file = await actual.open(...args);
+            const closeFile = file.close.bind(file);
+            vi.spyOn(file, "close").mockImplementationOnce(async () => {
+              await closeFile();
+              close();
+            });
+            if (fault === "stat") vi.spyOn(file, "stat").mockRejectedValueOnce(cause);
+            if (fault === "stream")
+              vi.spyOn(file, "createReadStream").mockImplementationOnce(
+                () =>
+                  ({
+                    async *[Symbol.asyncIterator]() {
+                      yield Buffer.from("chunk");
+                      expect(write).toHaveBeenCalledTimes(2);
+                      throw cause;
+                    },
+                  }) as ReturnType<typeof file.createReadStream>,
+              );
+            return file;
+          });
+          return stagePackedArchive(target, stage);
+        }),
+      options,
+    );
+    expect(outcome).toMatchObject({ reason, operation, path: archive });
+    expect("cause" in outcome && outcome.cause).toBe(cause);
+    expect(close).toHaveBeenCalledTimes(fault === "open" ? 0 : 1);
+    await unchanged();
+  },
+);
+
+windows("unwraps an exclusive-create failure caught outside a stager", async () => {
+  const { paths, options, unchanged } = await setup();
+  const cause = Object.assign(new Error("collision"), { code: "EEXIST" });
+  let artifact = "";
+  const outcome = await withInstallTarget(
+    paths,
+    (target) =>
+      withStageDirectory(target, async (stage) => {
+        artifact = join(stage.path, "collision.bin");
+        overrideOpen.mockImplementation((path, flags) => {
+          if (path === artifact && flags === "wx") throw cause;
+        });
+        return stage.openStageFile("collision.bin");
+      }),
+    options,
+  );
+  expect(outcome).toMatchObject({
+    reason: "stage-failed",
+    operation: "create stage file",
+    path: artifact,
+  });
+  expect("cause" in outcome && outcome.cause).toBe(cause);
   await unchanged();
 });

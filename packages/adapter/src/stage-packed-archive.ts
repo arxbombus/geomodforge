@@ -1,11 +1,19 @@
 import { createHash } from "node:crypto";
+import type { BigIntStats } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { bindingCatalog, matchBindings, packedPaths, workerEntryPath } from "./binding-catalog.ts";
-import { checkValue, readAsar, readPackedBindings, sha256 } from "./binding-sources.ts";
+import {
+  checkValue,
+  InputMismatch,
+  readAsar,
+  readPackedBindings,
+  sha256,
+} from "./binding-sources.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
+  StageFileError,
   type stageDirectory,
 } from "./install-transaction.ts";
 import { detail, pathKey, realpath, refusal } from "./installer-lock.ts";
@@ -52,35 +60,50 @@ export async function stagePackedArchive(
 ) {
   const stagedPath = join(stageDir.path, "app.asar");
   const { asar, asarSnapshot, profile } = target;
-  let operation = "read locked archive";
+  let operation = "open locked archive";
   let path = asar;
+  const missing = (error: unknown) =>
+    error instanceof Error &&
+    "code" in error &&
+    (error.code === "ENOENT" || error.code === "ENOTDIR");
+  const failed = (error: unknown, reason: "input-changed" | "stage-failed" = "stage-failed") => ({
+    ...refusal(reason, path, detail(error)),
+    operation,
+    cause: error instanceof StageFileError ? error.cause : error,
+  });
+  const closeFailures: { operation: string; path: string; cause: unknown }[] = [];
+  async function close(handle: Awaited<ReturnType<typeof open>>, operation: string, path: string) {
+    try {
+      await handle.close();
+    } catch (cause) {
+      closeFailures.push({ operation, path, cause });
+    }
+  }
   let source: Awaited<ReturnType<typeof open>>;
   try {
     source = await open(asar, "r");
   } catch (error) {
-    return { ...refusal("input-changed", asar, detail(error)), operation };
+    return failed(error, missing(error) ? "input-changed" : "stage-failed");
   }
 
   async function sourceUnchanged(checkPath = false) {
-    try {
-      const candidate = join(target.gameRoot, profile.asar.path);
-      return (
-        sameFileSnapshot(asarSnapshot, await source.stat({ bigint: true })) &&
-        (!checkPath ||
-          (pathKey(await realpath(candidate)) === pathKey(asar) &&
-            sameFileSnapshot(asarSnapshot, await stat(candidate, { bigint: true }))))
-      );
-    } catch {
-      return false;
-    }
+    const candidate = join(target.gameRoot, profile.asar.path);
+    return (
+      sameFileSnapshot(asarSnapshot, await source.stat({ bigint: true })) &&
+      (!checkPath ||
+        (pathKey(await realpath(candidate)) === pathKey(asar) &&
+          sameFileSnapshot(asarSnapshot, await stat(candidate, { bigint: true }))))
+    );
   }
 
   function changed() {
     return { ...refusal("input-changed", asar, "Locked archive snapshot changed."), operation };
   }
 
-  try {
+  async function stage() {
+    operation = "stat locked archive";
     if (!(await sourceUnchanged())) return changed();
+    operation = "read locked archive";
     const size = Number(asarSnapshot.size);
     checkValue(profile.asar.sizeBytes, size, "ASAR size");
     const archive = await readAsar(source, size);
@@ -141,6 +164,7 @@ export async function stagePackedArchive(
     const frame = frameHeader(json);
     const sizeBytes = frame.length + offset;
     if (!Number.isSafeInteger(sizeBytes)) throw new Error("Invalid staged archive length.");
+    operation = "recheck locked archive";
     if (!(await sourceUnchanged(true))) return changed();
     operation = "create stage file";
     path = stagedPath;
@@ -148,6 +172,7 @@ export async function stagePackedArchive(
     operation = "write stage file";
     const written = createHash("sha256");
     let position = 0;
+    let outputIdentity: BigIntStats;
     async function write(bytes: Buffer) {
       for (let from = 0; from < bytes.length; ) {
         const { bytesWritten } = await output.write(
@@ -162,26 +187,45 @@ export async function stagePackedArchive(
       }
       written.update(bytes);
     }
-    await write(frame);
-    if (archive.dataStart < size) {
-      for await (const chunk of source.createReadStream({
-        start: archive.dataStart,
-        end: size - 1,
-        autoClose: false,
-        highWaterMark: chunkSize,
-      })) {
-        await write(chunk);
+    try {
+      await write(frame);
+      if (archive.dataStart < size) {
+        operation = "read locked archive";
+        path = asar;
+        for await (const chunk of source.createReadStream({
+          start: archive.dataStart,
+          end: size - 1,
+          autoClose: false,
+          highWaterMark: chunkSize,
+        })) {
+          operation = "write stage file";
+          path = stagedPath;
+          await write(chunk);
+          operation = "read locked archive";
+          path = asar;
+        }
       }
-    }
-    if (!(await sourceUnchanged())) return changed();
-    for (const replacement of replacements.values()) await write(replacement);
-    checkValue(sizeBytes, position, "stage write length");
+      operation = "recheck locked archive";
+      path = asar;
+      if (!(await sourceUnchanged())) return changed();
+      operation = "write stage file";
+      path = stagedPath;
+      for (const replacement of replacements.values()) await write(replacement);
+      checkValue(sizeBytes, position, "stage write length");
 
-    operation = "sync stage file";
-    await output.sync();
-    operation = "close stage file";
-    const outputIdentity = await output.stat({ bigint: true });
-    await output.close();
+      operation = "sync stage file";
+      await output.sync();
+      operation = "stat stage file";
+      outputIdentity = await output.stat({ bigint: true });
+    } finally {
+      await close(output, "close stage file", stagedPath);
+    }
+    const writerFailure = closeFailures.shift();
+    if (writerFailure)
+      return {
+        ...refusal("stage-failed", writerFailure.path, detail(writerFailure.cause)),
+        ...writerFailure,
+      };
     operation = "verify stage file";
     await stageDir.verifyDirectory();
     const verified = await open(stagedPath, "r");
@@ -231,6 +275,8 @@ export async function stagePackedArchive(
       ) {
         throw new Error("Stage changed during verification.");
       }
+      operation = "recheck locked archive";
+      path = asar;
       if (!(await sourceUnchanged(true))) return changed();
       await stageDir.verifyDirectory();
       return {
@@ -241,13 +287,30 @@ export async function stagePackedArchive(
         snapshot: outputIdentity,
       };
     } finally {
-      await verified.close();
+      await close(verified, "close verified stage file", stagedPath);
     }
-  } catch (error) {
-    if (error instanceof StageDirectoryError) return error.toRefusal();
-    if (!(await sourceUnchanged(true))) return changed();
-    return { ...refusal("stage-failed", path, detail(error)), operation };
-  } finally {
-    await source.close();
   }
+  const result = await stage()
+    .catch((error: unknown) =>
+      error instanceof StageDirectoryError
+        ? error.toRefusal()
+        : failed(
+            error,
+            path === asar && (missing(error) || error instanceof InputMismatch)
+              ? "input-changed"
+              : "stage-failed",
+          ),
+    )
+    .finally(() => close(source, "close locked archive", asar));
+  if ("status" in result) {
+    return closeFailures.length ? { ...result, closeFailures } : result;
+  }
+  const [first, ...secondary] = closeFailures;
+  return first
+    ? {
+        ...refusal("stage-failed", first.path, detail(first.cause)),
+        ...first,
+        ...(secondary.length ? { closeFailures: secondary } : {}),
+      }
+    : result;
 }

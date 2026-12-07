@@ -6,6 +6,7 @@ import modkit from "../../../package.json" with { type: "json" };
 import {
   type checkedTarget,
   StageDirectoryError,
+  StageFileError,
   withStageDirectory,
 } from "./install-transaction.ts";
 import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
@@ -26,12 +27,12 @@ export async function prepareInstallTransaction(target: checkedTarget) {
     async (directory, retain) => {
       const journalPath = join(directory.path, "journal.json");
       const temporaryPath = join(directory.path, "journal.json.tmp");
-      const heldPath = join(directory.path, "held-executable.exe");
+
       const relativePath = (path: string) => relative(target.gameRoot, path).replaceAll("\\", "/");
       let published = false;
       let operation = "verify transaction directory";
       let path = directory.path;
-      const closeFailures: { operation: string; path: string; detail: string }[] = [];
+      const closeFailures: { operation: string; path: string; cause: unknown }[] = [];
       const directorySyncLimitations: { path: string; code: string }[] = [];
 
       async function using<T>(file: FileHandle, use: () => Promise<T>): Promise<T> {
@@ -43,13 +44,17 @@ export async function prepareInstallTransaction(target: checkedTarget) {
         try {
           await file.close();
         } catch (error) {
-          const failure = { operation: "close file", path: filePath, detail: detail(error) };
-          closeFailures.push(failure);
+          const failure = {
+            operation: "close file",
+            path: filePath,
+            cause: error,
+          };
           if ("value" in outcome) {
             operation = failure.operation;
             path = filePath;
             throw error;
           }
+          closeFailures.push(failure);
         }
         if ("error" in outcome) throw outcome.error;
         return outcome.value;
@@ -67,7 +72,7 @@ export async function prepareInstallTransaction(target: checkedTarget) {
             throw new InputChanged("File path or snapshot changed.");
           }
         } catch (error) {
-          if (missing(error)) throw new InputChanged(detail(error));
+          if (missing(error)) throw new InputChanged(detail(error), { cause: error });
           throw error;
         }
       }
@@ -78,7 +83,7 @@ export async function prepareInstallTransaction(target: checkedTarget) {
         try {
           return await open(entry.canonical, "r");
         } catch (error) {
-          if (missing(error)) throw new InputChanged(detail(error));
+          if (missing(error)) throw new InputChanged(detail(error), { cause: error });
           throw error;
         }
       }
@@ -96,7 +101,7 @@ export async function prepareInstallTransaction(target: checkedTarget) {
           }
           throw error;
         }
-        throw new Error("Reserved transaction path already exists.");
+        throw new InputChanged("Reserved transaction path already exists.");
       }
 
       async function syncDirectory(candidate: string) {
@@ -124,15 +129,18 @@ export async function prepareInstallTransaction(target: checkedTarget) {
         const sourcePath = path;
         const buffer = Buffer.allocUnsafe(chunkSize);
         let position = 0;
-        while (position < expected.sizeBytes) {
+        async function read(length: number) {
           operation = "read verified file";
           path = sourcePath;
-          const { bytesRead } = await file.read(
-            buffer,
-            0,
-            Math.min(buffer.length, expected.sizeBytes - position),
-            position,
-          );
+          try {
+            return await file.read(buffer, 0, length, position);
+          } catch (error) {
+            if (output && missing(error)) throw new InputChanged(detail(error), { cause: error });
+            throw error;
+          }
+        }
+        while (position < expected.sizeBytes) {
+          const { bytesRead } = await read(Math.min(buffer.length, expected.sizeBytes - position));
           if (bytesRead === 0) break;
           const bytes = buffer.subarray(0, bytesRead);
           hash.update(bytes);
@@ -153,9 +161,7 @@ export async function prepareInstallTransaction(target: checkedTarget) {
           position += bytesRead;
         }
         if (position !== expected.sizeBytes) return false;
-        operation = "read verified file";
-        path = sourcePath;
-        const { bytesRead: extra } = await file.read(buffer, 0, 1, position);
+        const { bytesRead: extra } = await read(1);
         return extra === 0 && hash.digest("hex") === expected.sha256;
       }
 
@@ -232,10 +238,6 @@ export async function prepareInstallTransaction(target: checkedTarget) {
           steamBuildId: profile.steam.buildId,
           runtimeVersion: modkit.version,
           headerJsonSha256: asar.headerJsonSha256,
-          expectedAbsences: {
-            prepared: [relativePath(heldPath)],
-            executableHeld: [relativePath(join(target.gameRoot, profile.executable.path))],
-          },
           targets: files.map(([role, old, , , staged, name]) => ({
             role,
             targetPath: relativePath(join(target.gameRoot, old.path)),
@@ -267,7 +269,7 @@ export async function prepareInstallTransaction(target: checkedTarget) {
             await backup(original, expected, name),
           );
         }
-        await absent(heldPath);
+
         await directory.verifyDirectory();
         await syncDirectory(target.gameRoot);
         await syncDirectory(directory.path);
@@ -284,7 +286,7 @@ export async function prepareInstallTransaction(target: checkedTarget) {
         });
         for (const entry of inventory) await verify(entry);
         await verify({ path: temporaryPath, canonical: temporaryPath, snapshot });
-        await absent(heldPath);
+
         await absent(journalPath);
         path = journalPath;
         operation = "publish journal";
@@ -299,7 +301,7 @@ export async function prepareInstallTransaction(target: checkedTarget) {
         try {
           renamed = await lstat(journalPath, { bigint: true });
         } catch (error) {
-          if (missing(error)) throw new InputChanged(detail(error));
+          if (missing(error)) throw new InputChanged(detail(error), { cause: error });
           throw error;
         }
         if (!renamed.isFile() || renamed.dev !== snapshot.dev || renamed.ino !== snapshot.ino) {
@@ -328,6 +330,10 @@ export async function prepareInstallTransaction(target: checkedTarget) {
                   detail(error),
                 ),
                 operation,
+                cause:
+                  error instanceof InputChanged || error instanceof StageFileError
+                    ? (error.cause ?? error)
+                    : error,
               }),
           ...(published ? { journalPath } : {}),
           ...(closeFailures.length ? { closeFailures } : {}),
