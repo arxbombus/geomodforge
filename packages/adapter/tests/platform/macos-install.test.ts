@@ -21,11 +21,10 @@ import { discoverSteamTarget } from "../../src/platform/macos/discover-target.ts
 import { inspectGameState } from "../../src/platform/macos/game-state.ts";
 import { macRelease } from "../../src/platform/macos/release-profile.ts";
 import { stageSignedBundle } from "../../src/platform/macos/stage-signed-bundle.ts";
-import { sha256 } from "../../src/release/binding-sources.ts";
 import { installRoles } from "../../src/release/install-roles.ts";
 import { refusal } from "../../src/transaction/installer-lock.ts";
 import { publishInstallTransaction } from "../../src/transaction/publish-install-transaction.ts";
-import { fixture } from "../release/fixtures/preflight-image.ts";
+import { createMacInstallImage } from "../release/fixtures/durable-format-image.ts";
 
 const mac = test.runIf(process.platform === "darwin" && process.arch === "arm64");
 
@@ -177,55 +176,10 @@ mac.each(["copy", "plist", "sign", "verify", "delta", "success"] as const)(
 );
 
 async function macFixture(root: string, steamApps?: string) {
-  const gameRoot = steamApps ? join(steamApps, "common", "Geoplanetical") : join(root, "game");
-  const manifestPath = steamApps
-    ? join(steamApps, "appmanifest_940230.acf")
-    : join(root, "manifest.acf");
-  const appId = steamApps ? "940230" : "1";
-  const { profile: generated } = await fixture({ gameRoot, manifestPath });
-  const fingerprint = (path: string, bytes: Buffer) => ({
-    path,
-    sha256: sha256(bytes),
-    sizeBytes: bytes.length,
-  });
-  const executable = Buffer.alloc(32);
-  executable.writeUInt32LE(0xfeedfacf);
-  executable.writeUInt32LE(0x0100000c, 4);
-  const plist = Buffer.from(
-    `<key>ElectronAsarIntegrity</key><dict><key>Resources/app.asar</key><dict><key>algorithm</key><string>SHA256</string><key>hash</key><string>${generated.asar.headerJsonSha256}</string>`,
+  const { bundle, files, gameRoot, manifestPath, profile } = await createMacInstallImage(
+    root,
+    steamApps,
   );
-  const seal = Buffer.from("original seal");
-  const profile = {
-    ...macRelease,
-    steam: { ...generated.steam, appId },
-    gameVersion: generated.gameVersion,
-    executable: {
-      ...macRelease.executable,
-      ...fingerprint(macRelease.executable.path, executable),
-    },
-    asar: { ...generated.asar, path: macRelease.asar.path },
-    looseWorker: { ...generated.looseWorker, path: macRelease.looseWorker.path },
-    bundle: {
-      ...macRelease.bundle,
-      plist: fingerprint(macRelease.bundle.plist.path, plist),
-      seal: fingerprint(macRelease.bundle.seal.path, seal),
-    },
-  };
-  const bundle = join(gameRoot, profile.bundle.path);
-  const manifest = `"AppState" { "appid" "${appId}" "buildid" "2" "installdir" "Geoplanetical" }`;
-  await writeFile(manifestPath, manifest);
-  const files = [
-    [profile.executable.path, executable],
-    [profile.asar.path, await readFile(join(gameRoot, generated.asar.path))],
-    [profile.looseWorker.path, await readFile(join(gameRoot, generated.looseWorker.path))],
-    [profile.bundle.plist.path, plist],
-    [profile.bundle.seal.path, seal],
-  ] as const;
-  for (const [member, bytes] of files) {
-    const path = join(gameRoot, member);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes, { mode: member === profile.executable.path ? 0o751 : 0o640 });
-  }
   return {
     bundle,
     files,
