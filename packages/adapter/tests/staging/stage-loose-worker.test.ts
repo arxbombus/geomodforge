@@ -42,7 +42,10 @@ const name = "simulation-worker.bundle.js";
 const boot = bindingCatalog.find(({ name }) => name === "worker-campaign-boot")?.literal ?? "";
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-async function setup(transformWorker?: (bytes: Buffer) => Buffer, portable = false) {
+async function setup(
+  transformWorker?: (bytes: Buffer) => Buffer,
+  portable = process.platform !== "win32",
+) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-loose-stage-"));
   roots.push(root);
   const { paths, profile } = await fixture(
@@ -72,7 +75,8 @@ async function setup(transformWorker?: (bytes: Buffer) => Buffer, portable = fal
     expect(
       (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodkit-stage-")),
     ).toEqual([]);
-    if (!portable) expect(await readdir(lockDirectory)).toEqual([]);
+    if (portable) await expect(readdir(lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+    else expect(await readdir(lockDirectory)).toEqual([]);
   }
 
   return { root, bytes, worker, run, cleaned, hashes, before };
@@ -128,7 +132,7 @@ test("verifies the splice and ordered block integrity while retaining the origin
   await cleaned();
 });
 
-windows("rejects an appended byte before opening the stage", async () => {
+test("rejects an appended byte before opening the stage", async () => {
   const { run, bytes, worker, cleaned } = await setup();
   const appended = Buffer.concat([bytes, Buffer.from("!")]);
   expect(
@@ -145,7 +149,7 @@ windows("rejects an appended byte before opening the stage", async () => {
   await cleaned(appended);
 });
 
-windows("preserves a replacement at the worker path after stage verification", async () => {
+test("preserves a replacement at the worker path after stage verification", async () => {
   const { root, run, worker, cleaned } = await setup();
   const replacement = Buffer.from("replacement");
   expect(
@@ -168,7 +172,7 @@ windows("preserves a replacement at the worker path after stage verification", a
   await cleaned(replacement);
 });
 
-windows("rejects a same-length change to the payload and permits retry", async () => {
+test("rejects a same-length change to the payload and permits retry", async () => {
   const { run, worker, cleaned } = await setup();
   const changed = Buffer.from(payload);
   changed.writeUInt8(changed.readUInt8(3) ^ 1, 3);
@@ -208,7 +212,7 @@ windows("refuses a duplicate worker binding before the staging callback", async 
   expect(await hashes()).toEqual(before);
 });
 
-windows.each(["payload", "whole file", "payload plus close failure"])(
+test.each(["payload", "whole file", "payload plus close failure"])(
   "rejects a readback fault in the %s hash",
   async (kind) => {
     const { run, bytes, cleaned } = await setup();
@@ -272,7 +276,7 @@ windows.each(["payload", "whole file", "payload plus close failure"])(
   },
 );
 
-windows.each(["EACCES", "EIO", "ENOENT"] as const)("classifies locked worker %s", async (code) => {
+test.each(["EACCES", "EIO", "ENOENT"] as const)("classifies locked worker %s", async (code) => {
   const { run, worker, cleaned } = await setup();
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   const cause = Object.assign(new Error(`worker access ${code}`), { code });
@@ -299,7 +303,7 @@ windows.each(["EACCES", "EIO", "ENOENT"] as const)("classifies locked worker %s"
   await cleaned();
 });
 
-windows("reports locked worker digest drift when its stat is unchanged", async () => {
+test("reports locked worker digest drift when its stat is unchanged", async () => {
   const { run, worker, bytes, cleaned } = await setup();
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   const originalReadWorker = (
@@ -348,7 +352,7 @@ windows("reports locked worker digest drift when its stat is unchanged", async (
   await cleaned();
 });
 
-windows.each(["create", "write", "close", "stat"] as const)(
+test.each(["create", "write", "close", "stat"] as const)(
   "retains the cause of a staged file %s fault",
   async (fault) => {
     const { run, cleaned, worker } = await setup();

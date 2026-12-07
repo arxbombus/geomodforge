@@ -22,7 +22,6 @@ vi.mock("node:fs/promises", async (original) => {
   };
 });
 
-const windows = test.runIf(process.platform === "win32");
 const roots: string[] = [];
 const name = "integrity-carrier.exe";
 const digest = "1".repeat(64);
@@ -43,7 +42,10 @@ function verifyPair(bytes: Buffer, archive: string) {
   return expected;
 }
 
-async function setup(edit?: (bytes: Buffer) => Buffer | undefined, portable = false) {
+async function setup(
+  edit?: (bytes: Buffer) => Buffer | undefined,
+  portable = process.platform !== "win32",
+) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-carrier-"));
   roots.push(root);
   const { paths, profile } = await fixture({
@@ -86,7 +88,8 @@ async function setup(edit?: (bytes: Buffer) => Buffer | undefined, portable = fa
         (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodkit-stage-")),
       ).toEqual([]);
     }
-    if (!portable)
+    if (portable) await expect(readdir(lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+    else
       expect(
         await readdir(lockDirectory).catch((error) => {
           if (error.code === "ENOENT") return [];
@@ -129,7 +132,7 @@ test("independently verifies the staged pair and preserves all bytes outside the
   await cleaned();
 });
 
-windows.each([
+test.each([
   "missing",
   "duplicate type",
   "duplicate name",
@@ -137,8 +140,8 @@ windows.each([
   "malformed",
   "wrong digest",
   "raw encoding",
-])("rejects %s before creating a stage file", async (kind) => {
-  const { staged, cleaned } = await setup((bytes) => {
+] as const)("rejects %s before creating a stage file", async (kind) => {
+  const edit = (bytes: Buffer) => {
     const { root, type, language, leaf, offset, payload, length } = locate(bytes);
     if (kind === "missing") bytes.writeUInt16LE(0, root + 12);
     if (kind === "duplicate type") {
@@ -153,18 +156,69 @@ windows.each([
       bytes[payload + length] = 32;
       bytes.writeUInt32LE(length + 1, leaf + 4);
     }
+    return bytes;
+  };
+  if (kind !== "raw encoding" && process.platform === "win32") {
+    const { run, cleaned } = await setup(edit, false);
+    const use = vi.fn(async () => undefined);
+    expect(await run(use)).toMatchObject({ status: "refused" });
+    expect(use).not.toHaveBeenCalled();
+    await cleaned();
+  }
+
+  const { run, cleaned, bytes } = await setup(
+    kind === "raw encoding" ? edit : undefined,
+    kind !== "raw encoding" || process.platform !== "win32",
+  );
+  const mutated = Buffer.from(bytes);
+  if (kind !== "raw encoding") edit(mutated);
+  const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const stageOpen = vi.fn();
+  const result = await run((target) =>
+    withStageDirectory(target, (stage) => {
+      overrideOpen.mockImplementation((path, flags) => {
+        if (flags === "wx" && String(path).endsWith(name)) stageOpen();
+        if (kind === "raw encoding" || path !== target.executable || flags !== "r") return;
+        return actual.open(path, flags).then((handle) => {
+          const read = handle.read.bind(handle);
+          vi.spyOn(handle, "read").mockImplementation((async (
+            buffer: Buffer,
+            offset: number,
+            length: number,
+            position: number,
+          ) => {
+            const result = await read(buffer, offset, length, position);
+            mutated.copy(buffer, offset, position, position + result.bytesRead);
+            return result;
+          }) as typeof handle.read);
+          return handle;
+        });
+      });
+      return stageIntegrityCarrier(target, stage, digest);
+    }),
+  );
+  expect(result).toMatchObject({
+    status: "refused",
+    operation: "read locked executable",
+    cause: {
+      message: expect.stringMatching(
+        {
+          missing: /PE resource cardinality/,
+          "duplicate type": /PE resource cardinality/,
+          "duplicate name": /PE resource cardinality/,
+          "duplicate language": /PE resource cardinality/,
+          malformed: /JSON/,
+          "wrong digest": /archive integrity digest/,
+          "raw encoding": /Unexpected raw archive integrity encoding/,
+        }[kind],
+      ),
+    },
   });
-  overrideOpen.mockImplementation((_path, flags) => {
-    if (flags === "wx" && String(_path).endsWith(name))
-      throw new Error("unexpected carrier creation");
-  });
-  const result = await staged();
-  expect(result).toMatchObject({ status: "refused" });
-  expect(JSON.stringify(result)).not.toContain("unexpected carrier creation");
+  expect(stageOpen).not.toHaveBeenCalled();
   await cleaned();
 });
 
-windows("rejects a malformed incoming digest", async () => {
+test("rejects a malformed incoming digest", async () => {
   const { run, cleaned } = await setup();
   expect(
     await run((target) =>
@@ -174,7 +228,7 @@ windows("rejects a malformed incoming digest", async () => {
   await cleaned();
 });
 
-windows.each(["inside", "outside"])("rejects readback tampering %s the digest", async (kind) => {
+test.each(["inside", "outside"])("rejects readback tampering %s the digest", async (kind) => {
   const { staged, cleaned, bytes } = await setup();
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   overrideOpen.mockImplementation((path, flags) => {
@@ -217,7 +271,7 @@ windows.each(["inside", "outside"])("rejects readback tampering %s the digest", 
   await cleaned();
 });
 
-windows.each(["before staging", "before final recheck"])(
+test.each(["before staging", "before final recheck"])(
   "preserves a source replacement %s",
   async (when) => {
     const { root, exe, run, cleaned } = await setup();
@@ -249,7 +303,7 @@ windows.each(["before staging", "before final recheck"])(
   },
 );
 
-windows.each([
+test.each([
   ["open", "EMFILE", "open locked executable"],
   ["stat", "EIO", "inspect locked executable"],
   ["read", "EIO", "read locked executable"],
@@ -295,7 +349,7 @@ windows.each([
   await cleaned();
 });
 
-windows("cleans up a partial write and succeeds on retry", async () => {
+test("cleans up a partial write and succeeds on retry", async () => {
   const { staged, cleaned } = await setup((bytes) =>
     Buffer.concat([bytes, Buffer.alloc(4 * 1024 * 1024)]),
   );
@@ -329,7 +383,7 @@ windows("cleans up a partial write and succeeds on retry", async () => {
   await cleaned();
 });
 
-windows("preserves an exclusive-create collision and releases the lock", async () => {
+test("preserves an exclusive-create collision and releases the lock", async () => {
   const { run, cleaned } = await setup();
   let collision = "";
   expect(
@@ -348,7 +402,7 @@ windows("preserves an exclusive-create collision and releases the lock", async (
   await cleaned(undefined, true);
 });
 
-windows.each(["sync", "close", "stat"] as const)(
+test.each(["sync", "close", "stat"] as const)(
   "retains the cause of a staged file %s fault",
   async (fault) => {
     const { run, cleaned, exe } = await setup();
@@ -420,7 +474,7 @@ windows.each(["sync", "close", "stat"] as const)(
   },
 );
 
-windows("classifies an original digest mismatch after successful preflight", async () => {
+test("classifies an original digest mismatch after successful preflight", async () => {
   const { run, exe, cleaned } = await setup();
   const outcome = await run((target) =>
     withStageDirectory(target, (stage) => {

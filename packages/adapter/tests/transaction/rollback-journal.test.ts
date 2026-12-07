@@ -40,7 +40,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
-async function setup(portable = false, padded = false) {
+async function setup(portable = process.platform !== "win32", padded = false) {
   const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "geomodkit-journal-"));
   roots.push(root);
   const { paths, profile } = await fixture(
@@ -64,8 +64,13 @@ async function setup(portable = false, padded = false) {
           profile,
           lockDirectory,
           gameState: async () => undefined,
+          freeBytes: async () => 100_000_000n,
         });
-  return { root, paths, profile, inputs, originals, lockDirectory, prepare, padded };
+  const verifyLock = async () => {
+    if (portable) await expect(fs.readdir(lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+    else expect(await fs.readdir(lockDirectory)).toEqual([]);
+  };
+  return { root, paths, profile, inputs, originals, lockDirectory, prepare, padded, verifyLock };
 }
 
 type record = Extract<
@@ -163,6 +168,7 @@ test("flushes every owned file before publication and retains earlier transactio
   const second = await data.prepare();
   expect(second).toHaveProperty("record");
   await verifyPublished(data, first.journalPath);
+  await data.verifyLock();
 });
 
 windows(
@@ -208,35 +214,31 @@ function ioError(code: string) {
   return Object.assign(new Error(code), { code });
 }
 
-windows(
-  "retains all journal dependencies when the post-publication directory flush fails",
-  async () => {
-    const data = await setup();
-    let published = false;
-    hooks.rename.mockImplementation(async (from: string, to: string) => {
-      await actual.rename(from, to);
-      published = true;
-    });
-    hooks.open.mockImplementation((path: string) => {
-      if (published && basename(path).startsWith(".geomodkit-transaction-")) {
-        return {
-          sync: async () => {
-            throw ioError("EIO");
-          },
-          close: async () => {},
-        };
-      }
-    });
-    const outcome = await data.prepare();
-    expect(outcome).toMatchObject({ reason: "stage-failed", operation: "sync directory" });
-    expect(await fs.readdir(data.lockDirectory)).toEqual([]);
-    if (!("journalPath" in outcome) || !outcome.journalPath)
-      throw new Error(JSON.stringify(outcome));
-    await verifyPublished(data, outcome.journalPath);
-  },
-);
+test("retains all journal dependencies when the post-publication directory flush fails", async () => {
+  const data = await setup();
+  let published = false;
+  hooks.rename.mockImplementation(async (from: string, to: string) => {
+    await actual.rename(from, to);
+    published = true;
+  });
+  hooks.open.mockImplementation((path: string) => {
+    if (published && basename(path).startsWith(".geomodkit-transaction-")) {
+      return {
+        sync: async () => {
+          throw ioError("EIO");
+        },
+        close: async () => {},
+      };
+    }
+  });
+  const outcome = await data.prepare();
+  expect(outcome).toMatchObject({ reason: "stage-failed", operation: "sync directory" });
+  await data.verifyLock();
+  if (!("journalPath" in outcome) || !outcome.journalPath) throw new Error(JSON.stringify(outcome));
+  await verifyPublished(data, outcome.journalPath);
+});
 
-windows.each(["flush", "space", "rename", "collision", "drift"] as const)(
+test.each(["flush", "space", "rename", "collision", "drift"] as const)(
   "refuses before publication on %s",
   async (failure) => {
     const data = await setup();
@@ -261,10 +263,7 @@ windows.each(["flush", "space", "rename", "collision", "drift"] as const)(
       }
       return file;
     });
-    if (failure === "space")
-      hooks.statfs
-        .mockImplementationOnce(() => undefined)
-        .mockResolvedValueOnce({ bavail: 0n, bsize: 1n });
+    if (failure === "space") hooks.statfs.mockResolvedValueOnce({ bavail: 0n, bsize: 1n });
     if (failure === "rename") hooks.rename.mockRejectedValue(ioError("EIO"));
     const outcome = await data.prepare();
     const expected = {
@@ -282,7 +281,7 @@ windows.each(["flush", "space", "rename", "collision", "drift"] as const)(
       drift: { reason: "input-changed", operation: "verify file snapshot" },
     };
     expect(outcome).toMatchObject({ status: "refused", ...expected[failure] });
-    expect(await fs.readdir(data.lockDirectory)).toEqual([]);
+    await data.verifyLock();
     const directories = (await fs.readdir(data.paths.gameRoot)).filter((name) =>
       name.startsWith(".geomodkit-"),
     );
@@ -305,48 +304,53 @@ windows.each(["flush", "space", "rename", "collision", "drift"] as const)(
   },
 );
 
-windows.each([
+for (const [fault, expected] of [
   ["EPERM", "record"],
   ["EACCES", "open directory for sync"],
   ["EBADF", "sync directory"],
   ["close EIO", "close file"],
-] as const)("handles directory flush outcome %s", async (fault, expected) => {
-  const data = await setup();
-  hooks.open.mockImplementation((path: string, flags: string) => {
-    if (path !== data.paths.gameRoot || flags !== "r") return;
-    if (fault === "EACCES") throw ioError(fault);
-    return {
-      sync: async () => {
-        throw ioError(fault === "EBADF" ? fault : "EPERM");
-      },
-      close: async () => {
-        if (fault === "close EIO") throw ioError("EIO");
-      },
-    };
-  });
-  const outcome = await data.prepare();
-  if (expected === "record") {
-    expect(outcome).toMatchObject({
-      record: { state: "prepared" },
-      directorySyncLimitations: expect.arrayContaining([
-        { path: data.paths.gameRoot, code: "EPERM" },
-      ]),
-    });
-  } else {
-    expect(outcome).toMatchObject({
-      reason: "stage-failed",
-      path: data.paths.gameRoot,
-      operation: expected,
-      detail: fault === "close EIO" ? "EIO" : fault,
-    });
-    expect(
-      (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
-    ).toEqual([]);
-  }
-  expect(await fs.readdir(data.lockDirectory)).toEqual([]);
-});
+] as const) {
+  test.runIf(fault !== "EPERM" || process.platform === "win32")(
+    `handles directory flush outcome ${fault}`,
+    async () => {
+      const data = await setup();
+      hooks.open.mockImplementation((path: string, flags: string) => {
+        if (path !== data.paths.gameRoot || flags !== "r") return;
+        if (fault === "EACCES") throw ioError(fault);
+        return {
+          sync: async () => {
+            if (fault === "EBADF" || fault === "EPERM") throw ioError(fault);
+          },
+          close: async () => {
+            if (fault === "close EIO") throw ioError("EIO");
+          },
+        };
+      });
+      const outcome = await data.prepare();
+      if (expected === "record") {
+        expect(outcome).toMatchObject({
+          record: { state: "prepared" },
+          directorySyncLimitations: expect.arrayContaining([
+            { path: data.paths.gameRoot, code: "EPERM" },
+          ]),
+        });
+      } else {
+        expect(outcome).toMatchObject({
+          reason: "stage-failed",
+          path: data.paths.gameRoot,
+          operation: expected,
+          detail: fault === "close EIO" ? "EIO" : fault,
+        });
+        expect(
+          (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
+        ).toEqual([]);
+      }
+      await data.verifyLock();
+    },
+  );
+}
 
-windows.each(["root replacement", "journal disappearance", "journal EIO", "root EIO"] as const)(
+test.each(["root replacement", "journal disappearance", "journal EIO", "root EIO"] as const)(
   "classifies %s after publication",
   async (fault) => {
     const data = await setup();
@@ -385,11 +389,11 @@ windows.each(["root replacement", "journal disappearance", "journal EIO", "root 
         ? join(data.root, "original-game", basename(dirname(journalPath)))
         : dirname(journalPath);
     expect(await fs.readdir(retained)).toHaveLength(fault === "journal disappearance" ? 6 : 7);
-    expect(await fs.readdir(data.lockDirectory)).toEqual([]);
+    await data.verifyLock();
   },
 );
 
-windows.each(["ENOSPC", "growth", "ENOENT", "ENOTDIR"] as const)(
+test.each(["ENOSPC", "growth", "ENOENT", "ENOTDIR"] as const)(
   "cleans partial transaction backup on %s",
   async (fault) => {
     const data = await setup();
@@ -460,7 +464,7 @@ windows.each(["ENOSPC", "growth", "ENOENT", "ENOTDIR"] as const)(
     expect(
       (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
     ).toEqual([]);
-    expect(await fs.readdir(data.lockDirectory)).toEqual([]);
+    await data.verifyLock();
     const current = await Promise.all(
       data.inputs.map(({ path }) => fs.readFile(join(data.paths.gameRoot, path))),
     );
@@ -468,7 +472,7 @@ windows.each(["ENOSPC", "growth", "ENOENT", "ENOTDIR"] as const)(
   },
 );
 
-windows("preserves a directory close fault before journal publication", async () => {
+test("preserves a directory close fault before journal publication", async () => {
   const data = await setup();
   const cause = ioError("EIO");
   hooks.open.mockImplementation(async (...args: Parameters<typeof fs.open>) => {
@@ -491,6 +495,12 @@ windows("preserves a directory close fault before journal publication", async ()
   expect("cause" in outcome && outcome.cause).toBe(cause);
   expect(outcome).not.toHaveProperty("closeFailures");
   expect(outcome).not.toHaveProperty("journalPath");
+  expect(
+    (await fs.readdir(data.paths.gameRoot)).filter((name) =>
+      name.startsWith(".geomodkit-transaction-"),
+    ),
+  ).toEqual([]);
+  await data.verifyLock();
   const current = await Promise.all(
     data.inputs.map(({ path }) => fs.readFile(join(data.paths.gameRoot, path))),
   );
@@ -522,4 +532,5 @@ test("refuses EPERM from directory sync on an unsupported install host", async (
   expect(
     (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
   ).toEqual([]);
+  await data.verifyLock();
 });
