@@ -3,18 +3,23 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
+import { inspectGameState } from "../../src/platform/windows/game-state.ts";
 import { workerEntryPath } from "../../src/release/binding-catalog.ts";
 import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
+import { refusal } from "../../src/transaction/installer-lock.ts";
+import { publishInstallTransaction } from "../../src/transaction/publish-install-transaction.ts";
 import { prepareInstallTransaction } from "../../src/transaction/rollback-journal.ts";
 import { locate } from "../integrity/fixtures/inspect-integrity.ts";
 import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
 
 const hooks = vi.hoisted(() => ({
   open: vi.fn(),
+  unlink: vi.fn(),
+  portable: vi.fn(),
   lstat: vi.fn(),
   rename: vi.fn(),
   statfs: vi.fn(),
@@ -23,11 +28,17 @@ vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
   return {
     ...fs,
+    unlink: (...args: Parameters<typeof fs.unlink>) => hooks.unlink(...args) ?? fs.unlink(...args),
     lstat: (...args: Parameters<typeof fs.lstat>) => hooks.lstat(...args) ?? fs.lstat(...args),
     open: (...args: Parameters<typeof fs.open>) => hooks.open(...args) ?? fs.open(...args),
     rename: (...args: Parameters<typeof fs.rename>) => hooks.rename(...args) ?? fs.rename(...args),
     statfs: (...args: Parameters<typeof fs.statfs>) => hooks.statfs(...args) ?? fs.statfs(...args),
   };
+});
+
+vi.mock("../../src/platform/install-platform.ts", async (original) => {
+  const platform = await original<typeof import("../../src/platform/install-platform.ts")>();
+  return { selectInstallPlatform: () => platform.selectInstallPlatform() ?? hooks.portable() };
 });
 
 const windows = test.runIf(process.platform === "win32");
@@ -533,4 +544,398 @@ test("refuses EPERM from directory sync on an unsupported install host", async (
     (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
   ).toEqual([]);
   await data.verifyLock();
+});
+
+test.each([
+  ["success", 3, "installed"],
+  ["journal readback", 0, "stage-failed"],
+  ["readiness running", 0, "game-running"],
+  ["readiness unknown", 0, "game-state-unknown"],
+  ["first running", 0, "game-running"],
+  ["first unknown", 0, "game-state-unknown"],
+  ["middle unknown", 1, "game-state-unknown"],
+  ["third running", 2, "game-running"],
+  ["final running", 3, "game-running"],
+  ["original drift", 0, "input-changed"],
+  ["redirected target", 0, "input-changed"],
+  ["staged digest drift", 1, "input-changed"],
+  ["installed drift", 3, "input-changed"],
+  ["asar rename", 1, "publish-failed"],
+  ["asar sync", 2, "publish-failed"],
+  ["receipt stat", 3, "publish-failed"],
+  ["receipt creator directory ENOENT", 3, "input-changed", "ENOENT"],
+  ["receipt creator directory ENOTDIR", 3, "input-changed", "ENOTDIR"],
+  ["receipt creator directory ELOOP", 3, "input-changed", "ELOOP"],
+  ["receipt creator directory EIO", 3, "publish-failed", "EIO"],
+  ["receipt creator directory ENOSPC", 3, "publish-failed", "ENOSPC"],
+  ["receipt creator directory EACCES", 3, "publish-failed", "EACCES"],
+  ["receipt creator directory EPERM", 3, "publish-failed", "EPERM"],
+  ["receipt temp removed", 3, "input-changed"],
+  ["receipt temp replaced", 3, "input-changed"],
+  ["receipt stat after handoff", 3, "publish-failed"],
+  ["receipt write", 3, "publish-failed"],
+  ["receipt sync", 3, "publish-failed"],
+  ["receipt rename", 3, "publish-failed"],
+  ["receipt collision", 3, "input-changed"],
+  ["post-commit sync", 3, "installed"],
+  ["lock release", 3, "lock-release-failed"],
+] as const)("publishes with %s", async (fault, prefix, expected, directoryCode?: string) => {
+  const { root, paths, profile, inputs, originals, lockDirectory } = await setup(false);
+  hooks.portable.mockReturnValue({ inspectGameState });
+  const executable = join(paths.gameRoot, profile.executable.path);
+  const asar = join(paths.gameRoot, profile.asar.path);
+  const worker = join(paths.gameRoot, profile.looseWorker.path);
+  const order = [worker, asar, executable];
+  const swaps: string[] = [];
+  const events: string[] = [];
+  const stagedHashes = new Map<string, string>();
+  const injected = Object.assign(new Error(fault), { code: "EIO" });
+  const secondary = new Error("secondary close");
+  let transaction = "";
+  let preparedBytes: Buffer | undefined;
+  let committed = false;
+  let samples = 0;
+  let injectedPath: string | undefined;
+  let closeAttempts = 0;
+  let receiptStats = 0;
+  let cleanupGuardChecks = 0;
+  const directoryCause = Object.assign(new Error("root unavailable"), { code: directoryCode });
+  let driftPath: string | undefined;
+  const manifest = await actual.readFile(paths.manifestPath);
+  const drift = Buffer.from("changed");
+  const sentinel = join(root, "sentinel");
+  await actual.writeFile(sentinel, "unrelated");
+  const originalParent = dirname(asar);
+  const redirect = join(root, "redirect");
+  const previous = join(root, "previous-resources");
+
+  async function failPath(path: string): Promise<never> {
+    injectedPath = path;
+    throw injected;
+  }
+
+  hooks.rename.mockImplementation(async (source: string, destination: string) => {
+    if (order.includes(destination)) {
+      swaps.push(destination);
+      expect(events.at(-1)).toBe("sample");
+      events.push(destination);
+      if (destination === asar && fault === "asar rename") await failPath(destination);
+      stagedHashes.set(destination, hash(await actual.readFile(source)));
+      await actual.rename(source, destination);
+      if (fault === "staged digest drift" && destination === worker) {
+        const journal: record = JSON.parse(
+          await actual.readFile(join(transaction, "journal.json"), "utf8"),
+        );
+        const entry = journal.targets.find((entry) => entry.role === "asar");
+        expect(entry).toBeDefined();
+        const staged = join(paths.gameRoot, entry?.stagePath ?? "");
+        const snapshot = await actual.lstat(staged, { bigint: true });
+        const bytes = await actual.readFile(staged);
+        bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1;
+        await actual.writeFile(staged, bytes);
+        hooks.lstat.mockImplementation((path, options) =>
+          path === staged && options?.bigint ? snapshot : undefined,
+        );
+        hooks.open.mockImplementation(async (path, flags) => {
+          const file = await actual.open(path, flags);
+          if (path === staged && flags === "r")
+            file.stat = (() => Promise.resolve(snapshot)) as typeof file.stat;
+          return file;
+        });
+        injectedPath = staged;
+      }
+      if (fault === "installed drift" && destination === executable) {
+        driftPath = worker;
+        await actual.writeFile(worker, drift);
+      }
+      return;
+    }
+    if (basename(destination) === "journal.json") {
+      events.push("journal");
+      transaction = dirname(destination);
+      await actual.rename(source, destination);
+      preparedBytes = await actual.readFile(destination);
+      if (fault === "redirected target") {
+        await actual.mkdir(redirect);
+        await actual.writeFile(join(redirect, basename(asar)), drift);
+        await actual.rename(originalParent, previous);
+        await actual.symlink(
+          redirect,
+          originalParent,
+          process.platform === "win32" ? "junction" : "dir",
+        );
+        injectedPath = originalParent;
+      }
+      if (fault === "original drift") {
+        driftPath = executable;
+        await actual.writeFile(executable, drift);
+      }
+      return;
+    }
+    expect(basename(destination)).toBe("receipt.json");
+    expect(events.at(-1)).toBe("sample");
+    if (fault === "receipt rename") await failPath(destination);
+    await actual.rename(source, destination);
+    committed = true;
+    events.push("receipt");
+  });
+
+  hooks.open.mockImplementation(async (path: string, flags: string) => {
+    const file = await actual.open(path, flags);
+    if (path === join(transaction, "journal.json") && flags === "r") {
+      events.push("read journal");
+      if (fault === "journal readback") file.readFile = () => failPath(path);
+    }
+    if (swaps.length === 3 && order.includes(path) && flags === "r") {
+      const read = file.read.bind(file);
+      file.read = ((buffer: Buffer, offset: number, length: number, position: number) => {
+        if (position === 0) events.push(`read installed ${path}`);
+        return read(buffer, offset, length, position);
+      }) as typeof file.read;
+    }
+    if (path === join(transaction, "receipt.json.tmp") && flags === "wx") {
+      if (
+        directoryCode ||
+        [
+          "receipt stat",
+          "receipt write",
+          "receipt temp removed",
+          "receipt temp replaced",
+          "receipt stat after handoff",
+        ].includes(fault)
+      ) {
+        const close = file.close.bind(file);
+        file.close = async () => {
+          closeAttempts++;
+          await close();
+          throw secondary;
+        };
+      }
+      if (fault === "receipt stat") file.stat = () => failPath(path);
+      if (
+        directoryCode ||
+        fault === "receipt stat after handoff" ||
+        fault === "receipt temp removed" ||
+        fault === "receipt temp replaced"
+      ) {
+        const stat = file.stat.bind(file);
+        file.stat = (async (options: { bigint: true }) => {
+          receiptStats++;
+          if (fault === "receipt stat after handoff" && receiptStats === 2) {
+            expect(JSON.parse(await actual.readFile(path, "utf8"))).toMatchObject({
+              state: "committed",
+            });
+            hooks.lstat.mockImplementation((candidate) => {
+              if (candidate === paths.gameRoot) cleanupGuardChecks++;
+            });
+            await failPath(path);
+          }
+          const snapshot = await stat(options);
+          if (fault === "receipt temp removed" || fault === "receipt temp replaced") {
+            await actual.unlink(path);
+            if (fault === "receipt temp replaced") await actual.writeFile(path, drift);
+          }
+          if (directoryCode) {
+            hooks.lstat.mockImplementation((candidate) => {
+              if (candidate === paths.gameRoot) {
+                cleanupGuardChecks++;
+                return Promise.reject(directoryCause);
+              }
+            });
+          }
+          return snapshot;
+        }) as typeof file.stat;
+      }
+      if (fault === "receipt write") file.writeFile = () => failPath(path);
+      if (fault === "receipt sync") file.sync = () => failPath(path);
+      if (fault === "receipt collision")
+        await actual.writeFile(join(transaction, "receipt.json"), "foreign");
+    }
+    if (
+      flags === "r" &&
+      ((fault === "asar sync" && swaps.length === 2 && path === dirname(asar)) ||
+        (fault === "post-commit sync" && committed && path === transaction))
+    ) {
+      file.sync = () => failPath(path);
+    }
+    return file;
+  });
+  if (fault === "lock release") {
+    hooks.unlink.mockImplementation((path: string) =>
+      dirname(path) === lockDirectory ? failPath(path) : undefined,
+    );
+  }
+  const result = await publishInstallTransaction(paths, {
+    profile,
+    lockDirectory,
+    freeBytes: async () => 100_000_000n,
+    gameState: async () => {
+      samples++;
+      events.push("sample");
+      const sample = (
+        {
+          "readiness running": 1,
+          "readiness unknown": 1,
+          "first running": 3,
+          "first unknown": 3,
+          "middle unknown": 4,
+          "third running": 5,
+          "final running": 6,
+        } as Record<string, number>
+      )[fault];
+      if (samples === sample)
+        return refusal(
+          fault.endsWith("unknown") ? "game-state-unknown" : "game-running",
+          executable,
+          fault,
+        );
+    },
+  });
+  expect(result).toMatchObject(
+    expected === "installed" ? { status: expected } : { status: "refused", reason: expected },
+  );
+  expect(swaps).toEqual(order.slice(0, prefix + (fault === "asar rename" ? 1 : 0)));
+  expect(await actual.readFile(paths.manifestPath)).toEqual(manifest);
+  expect(await actual.readFile(sentinel, "utf8")).toBe("unrelated");
+  if (fault === "lock release") {
+    expect(result).toMatchObject({ outcome: { value: { status: "installed" } } });
+  } else {
+    expect(await actual.readdir(lockDirectory)).toEqual([]);
+  }
+  if (!transaction) {
+    expect(fault.startsWith("readiness")).toBe(true);
+    expect(events).toEqual(["sample"]);
+    for (const [index, input] of inputs.entries()) {
+      expect(await actual.readFile(join(paths.gameRoot, input.path))).toEqual(originals[index]);
+    }
+    return;
+  }
+
+  const journalPath = join(transaction, "journal.json");
+  const journalBytes = await actual.readFile(journalPath);
+  expect(journalBytes).toEqual(preparedBytes);
+  const journal: record = JSON.parse(journalBytes.toString());
+  expect(events.indexOf("read journal")).toBeGreaterThan(events.indexOf("journal"));
+  if (swaps.length)
+    expect(events.indexOf("read journal")).toBeLessThan(events.indexOf(swaps[0] ?? ""));
+  for (const [index, entry] of journal.targets.entries()) {
+    const destination = join(paths.gameRoot, entry.targetPath);
+    const backup = await actual.readFile(join(paths.gameRoot, entry.backupPath));
+    expect(backup).toEqual(originals[index]);
+    expect(hash(backup)).toBe(entry.old.sha256);
+    const readPath =
+      fault === "redirected target" && destination.startsWith(originalParent + sep)
+        ? join(previous, relative(originalParent, destination))
+        : destination;
+    const bytes = await actual.readFile(readPath);
+    const wasSwapped = order.slice(0, prefix).includes(destination);
+    if (destination === driftPath) expect(bytes).toEqual(drift);
+    else if (wasSwapped) {
+      expect(hash(bytes)).toBe(stagedHashes.get(destination));
+      expect({ sizeBytes: bytes.length, sha256: hash(bytes) }).toEqual(entry.new);
+    } else expect(bytes).toEqual(originals[index]);
+  }
+  if (fault === "redirected target") {
+    expect(await actual.readFile(join(redirect, basename(asar)))).toEqual(drift);
+    expect(result).toMatchObject({ path: injectedPath });
+  }
+  const receiptPath = join(transaction, "receipt.json");
+  if (expected === "installed" || fault === "lock release") {
+    expect(JSON.parse(await actual.readFile(receiptPath, "utf8"))).toEqual({
+      schemaVersion: 1,
+      state: "committed",
+      transactionId: journal.transactionId,
+      journalSha256: hash(journalBytes),
+    });
+    expect(events.at(-1)).toBe("receipt");
+    for (const path of order) {
+      const read = events.indexOf(`read installed ${path}`);
+      expect(read).toBeGreaterThan(events.indexOf(executable));
+      expect(read).toBeLessThan(events.lastIndexOf("sample"));
+    }
+  } else if (fault === "receipt collision") {
+    expect(await actual.readFile(receiptPath, "utf8")).toBe("foreign");
+  } else {
+    await expect(actual.lstat(receiptPath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(result).toMatchObject({ journalPath });
+  }
+  if (!directoryCode && (expected === "publish-failed" || fault === "journal readback")) {
+    expect(injectedPath).toBeDefined();
+    expect(result).toMatchObject({ path: injectedPath, cause: injected });
+  }
+  if (fault === "receipt stat" || fault === "receipt write") {
+    expect(closeAttempts).toBe(1);
+    const temp = join(transaction, "receipt.json.tmp");
+    if (fault === "receipt stat") {
+      expect(result).toMatchObject({
+        operation: "inspect created file",
+        closeFailures: [expect.objectContaining({ cause: secondary })],
+        cleanupFailures: [expect.objectContaining({ operation: "unlink", path: temp })],
+      });
+      expect(await actual.readFile(temp)).toEqual(Buffer.alloc(0));
+    } else {
+      expect(result).toMatchObject({
+        operation: "write receipt",
+        closeFailures: [expect.objectContaining({ cause: secondary })],
+      });
+      await expect(actual.lstat(temp)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  }
+  if (directoryCode || fault === "receipt stat after handoff") {
+    const temp = join(transaction, "receipt.json.tmp");
+    expect(closeAttempts).toBe(1);
+    expect(result).toMatchObject({
+      closeFailures: [expect.objectContaining({ path: temp, cause: secondary })],
+    });
+    if (directoryCode) {
+      expect(receiptStats).toBe(1);
+      expect(cleanupGuardChecks).toBe(2);
+      expect(result).toMatchObject({
+        path: paths.gameRoot,
+        operation: "verify stage directory",
+        cause: directoryCause,
+        cleanupFailures: [
+          expect.objectContaining({
+            operation: "unlink",
+            path: temp,
+            cause: expect.objectContaining({ cause: directoryCause }),
+          }),
+        ],
+      });
+      expect(await actual.readFile(temp)).toEqual(Buffer.alloc(0));
+    } else {
+      expect(receiptStats).toBe(2);
+      expect(cleanupGuardChecks).toBe(1);
+      expect(result).toMatchObject({ operation: "inspect written receipt" });
+      await expect(actual.lstat(temp)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  }
+  if (fault === "receipt temp removed" || fault === "receipt temp replaced") {
+    const temp = join(transaction, "receipt.json.tmp");
+    expect(receiptStats).toBe(1);
+    expect(closeAttempts).toBe(1);
+    expect(result).toMatchObject({
+      operation: "inspect created file",
+      path: temp,
+      closeFailures: [expect.objectContaining({ path: temp, cause: secondary })],
+      cleanupFailures: [expect.objectContaining({ operation: "unlink", path: temp })],
+    });
+    if (fault === "receipt temp removed") {
+      expect(result).toMatchObject({ cause: expect.objectContaining({ code: "ENOENT" }) });
+      await expect(actual.lstat(temp)).rejects.toMatchObject({ code: "ENOENT" });
+    } else {
+      expect(result).toMatchObject({
+        cause: expect.objectContaining({
+          message: "Stage file is redirected or its identity changed.",
+        }),
+      });
+      expect(await actual.readFile(temp)).toEqual(drift);
+    }
+  }
+  if (fault === "post-commit sync")
+    expect(result).toMatchObject({
+      warnings: [{ operation: "sync directory", path: transaction, cause: injected }],
+    });
+  if (fault === "staged digest drift")
+    expect(result).toMatchObject({ operation: "verify file digest", path: injectedPath });
 });

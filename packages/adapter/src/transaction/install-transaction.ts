@@ -20,8 +20,8 @@ import {
   withInstallerLock,
 } from "./installer-lock.ts";
 
-type inputs = { gameRoot: string; manifestPath: string };
-type options = {
+export type inputs = { gameRoot: string; manifestPath: string };
+export type options = {
   profile?: releaseProfile;
   lockDirectory?: string;
   gameState?: NonNullable<ReturnType<typeof selectInstallPlatform>>["inspectGameState"];
@@ -54,7 +54,10 @@ async function freeBytes(path: string) {
 
 export async function withInstallTarget<T>(
   inputs: inputs,
-  useTarget: (target: checkedTarget) => Promise<T>,
+  useTarget: (
+    target: checkedTarget,
+    inspectGameState: NonNullable<options["gameState"]>,
+  ) => Promise<T>,
   options: options = {},
 ) {
   const platform = selectInstallPlatform();
@@ -269,18 +272,21 @@ export async function withInstallTarget<T>(
       if (!asarSnapshot || !workerSnapshot || !executableSnapshot) {
         return refusal("input-changed", gameRoot, "Locked snapshots are unavailable.");
       }
-      return useTarget({
-        profile,
-        rootSnapshot: identity,
-        executableSnapshot,
-        asarSnapshot,
-        workerSnapshot,
-        ...canonical,
-        executable: checked.executable.file,
-        asar: checked.asar.file,
-        worker: checked.worker.file,
-        preflight,
-      });
+      return useTarget(
+        {
+          profile,
+          rootSnapshot: identity,
+          executableSnapshot,
+          asarSnapshot,
+          workerSnapshot,
+          ...canonical,
+          executable: checked.executable.file,
+          asar: checked.asar.file,
+          worker: checked.worker.file,
+          preflight,
+        },
+        query,
+      );
     },
     options.lockDirectory,
   );
@@ -289,20 +295,25 @@ export async function withInstallTarget<T>(
 export type stageDirectory = {
   path: string;
   openStageFile: (name: string) => Promise<FileHandle>;
+  openVerifiedStageFile: (name: string) => Promise<{ handle: FileHandle; identity: BigIntStats }>;
   verifyDirectory: () => Promise<void>;
 };
+
+export function isRequiredPathDrift(error: unknown) {
+  const code = errorCode(error);
+  return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP";
+}
 
 export class StageDirectoryError extends Error {
   readonly path: string;
   readonly reason: "input-changed" | "stage-failed";
   readonly operation = "verify stage directory";
+  readonly failures: fileDiagnostic[] = [];
 
   constructor(path: string, cause: unknown, changed = false) {
     super(detail(cause), { cause });
     this.path = path;
-    const code = errorCode(cause);
-    this.reason =
-      changed || code === "ENOENT" || code === "ENOTDIR" ? "input-changed" : "stage-failed";
+    this.reason = changed || isRequiredPathDrift(cause) ? "input-changed" : "stage-failed";
   }
 
   toRefusal() {
@@ -314,12 +325,26 @@ export class StageDirectoryError extends Error {
   }
 }
 
+export type fileDiagnostic = { operation: string; path: string; cause: unknown };
+
 export class StageFileError extends Error {
   readonly path: string;
+  readonly operation: string;
+  readonly failures: fileDiagnostic[];
+  readonly reason: "input-changed" | "stage-failed";
 
-  constructor(path: string, cause: unknown) {
+  constructor(
+    path: string,
+    cause: unknown,
+    operation = "create stage file",
+    failures: fileDiagnostic[] = [],
+    reason: "input-changed" | "stage-failed" = "stage-failed",
+  ) {
     super(detail(cause), { cause });
     this.path = path;
+    this.operation = operation;
+    this.failures = failures;
+    this.reason = reason;
   }
 }
 
@@ -334,7 +359,7 @@ export async function withStageDirectory<T>(
   type OwnedFile = { path: string; handle: FileHandle; identity?: BigIntStats };
   const files = new Set<OwnedFile>();
   let retained = false;
-  const pending: Promise<FileHandle>[] = [];
+  const pending: Promise<unknown>[] = [];
   const cleanupErrors: string[] = [];
   let outcome:
     | T
@@ -374,17 +399,25 @@ export async function withStageDirectory<T>(
     }
   }
 
-  async function removeFile(file: OwnedFile, requireDirectory: boolean) {
+  async function removeFile(
+    file: OwnedFile,
+    requireDirectory: boolean,
+    failures?: fileDiagnostic[],
+  ) {
+    function report(operation: string, cause: unknown) {
+      if (failures) failures.push({ operation, path: file.path, cause });
+      else cleanupErrors.push(`${operation} ${file.path}: ${detail(cause)}`);
+    }
     try {
       await file.handle.close();
     } catch (error) {
-      cleanupErrors.push(`close ${file.path}: ${detail(error)}`);
+      report("close", error);
     }
     try {
       if (requireDirectory) await checkDirectory();
       await unlinkOwnedFile(file.path, file.identity);
     } catch (error) {
-      cleanupErrors.push(`unlink ${file.path}: ${detail(error)}`);
+      report("unlink", error);
     }
   }
 
@@ -393,11 +426,14 @@ export async function withStageDirectory<T>(
       throw new StageFileError(path, new Error("Expected a stage file basename."));
     }
     const artifact = join(path, name);
+    let operation = "create stage file";
     try {
       await checkDirectory();
       const handle = await open(artifact, "wx");
       const entry: OwnedFile = { path: artifact, handle };
+      let identityChanged = false;
       try {
+        operation = "inspect created file";
         entry.identity = await handle.stat({ bigint: true });
         await checkDirectory();
         const resolved = await realpath(artifact);
@@ -408,21 +444,44 @@ export async function withStageDirectory<T>(
           current.dev !== entry.identity.dev ||
           current.ino !== entry.identity.ino
         ) {
+          identityChanged = true;
           throw new Error("Stage file is redirected or its identity changed.");
         }
         await checkDirectory();
+        files.add(entry);
+        return { handle, identity: entry.identity };
       } catch (error) {
         // Without directory-relative open, a redirect can briefly receive a zero-byte
         // file. Keep the handle from the writer and remove the file by its identity.
+        if (retained) {
+          const failures: fileDiagnostic[] = [];
+          await removeFile(entry, true, failures);
+          if (error instanceof StageDirectoryError) {
+            error.failures.push(...failures);
+            throw error;
+          }
+          const pathChanged = entry.identity !== undefined && isRequiredPathDrift(error);
+          throw new StageFileError(
+            artifact,
+            error,
+            operation,
+            failures,
+            identityChanged || pathChanged ? "input-changed" : "stage-failed",
+          );
+        }
         await removeFile(entry, false);
         throw error;
       }
-      files.add(entry);
-      return handle;
     } catch (error) {
-      if (error instanceof StageDirectoryError) throw error;
+      if (error instanceof StageDirectoryError || error instanceof StageFileError) throw error;
       throw new StageFileError(artifact, error);
     }
+  }
+
+  function openVerifiedStageFile(name: string) {
+    const request = createFile(name);
+    pending.push(request);
+    return request;
   }
 
   try {
@@ -433,10 +492,9 @@ export async function withStageDirectory<T>(
     outcome = await useStage(
       {
         path,
-        openStageFile(name) {
-          const request = createFile(name);
-          pending.push(request);
-          return request;
+        openVerifiedStageFile,
+        async openStageFile(name) {
+          return (await openVerifiedStageFile(name)).handle;
         },
         async verifyDirectory() {
           await checkDirectory();

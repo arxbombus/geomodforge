@@ -14,10 +14,11 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { inspectGameState } from "../../src/platform/windows/game-state.ts";
 import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
-import { refusal, withInstallerLock } from "../../src/transaction/installer-lock.ts";
+import { realpath, refusal, withInstallerLock } from "../../src/transaction/installer-lock.ts";
 import { fixture } from "../release/fixtures/preflight-image.ts";
 
-const { openOverride, tasklistOverride } = vi.hoisted(() => ({
+const { openOverride, tasklistOverride, portable } = vi.hoisted(() => ({
+  portable: vi.fn(),
   openOverride: vi.fn(),
   tasklistOverride: vi.fn(),
 }));
@@ -39,15 +40,22 @@ vi.mock("node:child_process", async (original) => {
   };
 });
 
+vi.mock("../../src/platform/install-platform.ts", async (original) => {
+  const platform = await original<typeof import("../../src/platform/install-platform.ts")>();
+  return { selectInstallPlatform: () => platform.selectInstallPlatform() ?? portable() };
+});
+
 const windows = test.runIf(process.platform === "win32");
 const roots: string[] = [];
 afterEach(async () => {
+  vi.resetAllMocks();
   vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function setup() {
-  const root = await mkdtemp(join(tmpdir(), "geomodkit-transaction-"));
+async function setup(usePortable = true) {
+  if (usePortable) portable.mockReturnValue({ inspectGameState });
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-transaction-"));
   roots.push(root);
   const gameRoot = join(root, "game");
   const { paths, profile } = await fixture({ gameRoot, manifestPath: join(root, "manifest.acf") });
@@ -144,7 +152,7 @@ windows("serializes junction aliases and preserves an exited holder's lock", asy
   }
 });
 
-windows("releases the lock on low space and callback errors", async () => {
+test("releases the lock on low space and callback errors", async () => {
   const { paths, options, use, floor } = await setup();
   const executable = join(paths.gameRoot, options.profile.executable.path);
   const before = await readFile(executable);
@@ -167,7 +175,7 @@ windows("releases the lock on low space and callback errors", async () => {
   await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
 });
 
-windows("preserves a probe collision and refuses a game running at the final query", async () => {
+test("preserves a probe collision and refuses a game running at the final query", async () => {
   const { paths, options, use } = await setup();
   const path = join(paths.gameRoot, "sentinel");
   await writeFile(path, "keep");
@@ -183,7 +191,7 @@ windows("preserves a probe collision and refuses a game running at the final que
   await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
 });
 
-windows("detects a replaced manifest before writable probes", async () => {
+test("detects a replaced manifest before writable probes", async () => {
   const { root, paths, options, use, floor } = await setup();
   options.freeBytes.mockImplementationOnce(async () => {
     const bytes = await readFile(paths.manifestPath);
@@ -196,7 +204,7 @@ windows("detects a replaced manifest before writable probes", async () => {
   expect(await readdir(options.lockDirectory)).toEqual([]);
 });
 
-windows("releases an acquired lock when writing owner metadata fails", async () => {
+test("releases an acquired lock when writing owner metadata fails", async () => {
   const { paths, options, use } = await setup();
   const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   openOverride.mockImplementation((path, flags) => {
@@ -218,7 +226,7 @@ windows("releases an acquired lock when writing owner metadata fails", async () 
   await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
 });
 
-windows("refuses an unwritable canonical parent and releases the lock", async () => {
+test("refuses an unwritable canonical parent and releases the lock", async () => {
   const { paths, options, use } = await setup();
   const parent = join(paths.gameRoot, "resources");
   openOverride.mockImplementation((path, flags) => {
@@ -238,7 +246,7 @@ windows("refuses an unwritable canonical parent and releases the lock", async ()
   }
 });
 
-windows.each([
+test.each([
   "tasklist spawn failed",
   "tasklist timed out",
   "tasklist output overflow",
@@ -259,7 +267,7 @@ windows.each([
   expect(await readdir(options.lockDirectory)).toEqual([]);
 });
 
-windows.each(["space probe", "final game query"])(
+test.each(["space probe", "final game query"])(
   "refuses an ASAR replaced during the %s",
   async (when) => {
     const { root, paths, options, use, floor } = await setup();
@@ -307,7 +315,7 @@ windows(
   },
 );
 
-windows("preserves a replacement at the probe path during cleanup", async () => {
+test("preserves a replacement at the probe path during cleanup", async () => {
   const { root, paths, options, use } = await setup();
   const probe = join(paths.gameRoot, "probe");
   const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
@@ -338,7 +346,7 @@ windows("preserves a replacement at the probe path during cleanup", async () => 
   }
 });
 
-windows("refuses an in-place manifest edit during the final game query", async () => {
+test("refuses an in-place manifest edit during the final game query", async () => {
   const { paths, options, use } = await setup();
   options.gameState.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
     const manifest = await readFile(paths.manifestPath, "utf8");
@@ -355,8 +363,15 @@ windows("refuses an in-place manifest edit during the final game query", async (
 });
 
 test("refuses an unsupported host before touching the target or lock directory", async () => {
-  const { paths, options, use } = await setup();
+  const { paths, options, use } = await setup(false);
   const before = (await readdir(paths.gameRoot, { recursive: true })).sort();
+  const candidates = [
+    paths.manifestPath,
+    ...[options.profile.executable, options.profile.asar, options.profile.looseWorker].map(
+      (entry) => join(paths.gameRoot, entry.path),
+    ),
+  ];
+  const originals = await Promise.all(candidates.map((path) => readFile(path)));
   vi.stubGlobal("process", Object.create(process, { platform: { value: "darwin" } }));
   try {
     await expect(withInstallTarget(paths, use, options)).resolves.toMatchObject({
@@ -366,6 +381,8 @@ test("refuses an unsupported host before touching the target or lock directory",
   } finally {
     vi.unstubAllGlobals();
   }
+  expect(openOverride).not.toHaveBeenCalled();
+  expect(await Promise.all(candidates.map((path) => readFile(path)))).toEqual(originals);
   expect(use).not.toHaveBeenCalled();
   expect(options.gameState).not.toHaveBeenCalled();
   expect((await readdir(paths.gameRoot, { recursive: true })).sort()).toEqual(before);

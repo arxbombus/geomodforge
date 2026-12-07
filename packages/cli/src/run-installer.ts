@@ -3,6 +3,8 @@ import { cli, isArgsValidationError, isCommandNotFoundError } from "gunshi";
 import { classifyPreflight } from "../../adapter/src/release/read-only-preflight.ts";
 import { withInstallTarget } from "../../adapter/src/transaction/install-transaction.ts";
 
+import { publishInstallTransaction } from "../../adapter/src/transaction/publish-install-transaction.ts";
+
 export async function runInstaller(args: string[]) {
   const color = new Ansis(process.stderr.isTTY ? undefined : 0);
   function usage(message: string) {
@@ -20,17 +22,23 @@ export async function runInstaller(args: string[]) {
   } as const;
   type values = { "game-root": string; "manifest-path": string; "check-only"?: boolean };
   let exitCode = 0;
-  async function run(values: values, install: boolean) {
-    if (!values["game-root"] || !values["manifest-path"] || (install && !values["check-only"])) {
-      exitCode = usage("Supply both target flags and use --check-only with install.");
+  async function run(values: values, positionals: string[], rest: string[], install: boolean) {
+    if (positionals.length !== 1 || rest.length) {
+      exitCode = usage("Unexpected positional arguments.");
+      return;
+    }
+    if (!values["game-root"] || !values["manifest-path"]) {
+      exitCode = usage("Supply both target flags.");
       return;
     }
     const inputs = { gameRoot: values["game-root"], manifestPath: values["manifest-path"] };
     const result = install
-      ? await withInstallTarget(inputs, async ({ preflight }) => ({
-          ...preflight,
-          status: "ready" as const,
-        }))
+      ? values["check-only"]
+        ? await withInstallTarget(inputs, async ({ preflight }) => ({
+            ...preflight,
+            status: "ready" as const,
+          }))
+        : await publishInstallTransaction(inputs)
       : await classifyPreflight(inputs);
     console.log(JSON.stringify(result, null, 2));
     exitCode = result.status === "refused" ? 1 : 0;
@@ -51,15 +59,15 @@ export async function runInstaller(args: string[]) {
           status: {
             description: "Classify a game installation",
             args: inputArgs,
-            run: ({ values }) => run(values as values, false),
+            run: ({ values, positionals, rest }) => run(values as values, positionals, rest, false),
           },
           install: {
-            description: "Check installer readiness",
+            description: "Install into a checked game directory",
             args: {
               ...inputArgs,
               "check-only": { type: "boolean", description: "Check readiness" },
             },
-            run: ({ values }) => run(values as values, true),
+            run: ({ values, positionals, rest }) => run(values as values, positionals, rest, true),
           },
         },
       },

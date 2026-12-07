@@ -69,7 +69,9 @@ async function setup(
   const hashes = () => Promise.all(inputs.map(async (path) => hash(await readFile(path))));
   const before = await hashes();
   const run = async <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
-    portable ? use(await checkedFixture(paths, profile)) : withInstallTarget(paths, use, options);
+    portable
+      ? use(await checkedFixture(paths, profile), async () => undefined)
+      : withInstallTarget(paths, use, options);
   async function cleaned(workerBytes = bytes) {
     expect(await hashes()).toEqual([hash(workerBytes), ...before.slice(1)]);
     expect(

@@ -22,6 +22,10 @@ Replace on the same volume using the flushed old/new digest manifest. Verify the
 
 Ship the first adapter only after measuring the game's actual embedded Electron/Chromium/worker Node versions in the isolated copy and compiling for their supported syntax and APIs. Use pnpm 12.27.0 and Node 24.23.0 for reproducible author tooling. On Apple Silicon, verify bundle layout, plist integrity, code signing/notarization and Gatekeeper launch/restore on a real machine, and repeat the same compiled-package proof. Validate generation on a second real game build, including absent/ambiguous matches. Neither a renamed fixture nor Rosetta execution qualifies for those gates.
 
+## Source installer publication
+
+Pass the isolated game directory and Steam manifest with `--game-root` and `--manifest-path`. Bare `install` publishes the loose worker, archive and executable in that order under one lock. Use `install --check-only` to check readiness or `status` for read-only classification. Publication retains the prepared journal and backups after every stop. A sibling `receipt.json` commits the verified set and records the SHA-256 of the exact `journal.json` bytes. Recovery and restore are tracked separately.
+
 ## Launch attempts during Windows replacement
 
 A launch between checks may read mixed files. Check game state before each replacement. Stop on running or unknown state, unexpected changes or failed replacement. Keep the manifest and backups. Close the game, then rerun or restore to recover originals from recognized digests.

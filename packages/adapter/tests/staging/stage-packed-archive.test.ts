@@ -90,7 +90,7 @@ async function setup(settings?: Parameters<typeof fixture>[1]) {
   const portable = process.platform !== "win32";
   const run = async <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
     portable
-      ? use(await checkedFixture(paths, options.profile))
+      ? use(await checkedFixture(paths, options.profile), async () => undefined)
       : withInstallTarget(paths, use, options);
   const cleaned = (stage?: string) => unchanged(stage, false, portable);
   return { root, paths, options, archive, unchanged, run, cleaned };

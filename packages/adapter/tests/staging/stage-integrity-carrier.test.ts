@@ -70,7 +70,7 @@ async function setup(
   const before = await hashes();
   const run = async <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
     portable
-      ? use(await checkedFixture(paths, profile))
+      ? use(await checkedFixture(paths, profile), async () => undefined)
       : withInstallTarget(paths, use, {
           profile,
           lockDirectory,
