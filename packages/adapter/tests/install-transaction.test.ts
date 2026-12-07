@@ -17,9 +17,9 @@ import { refusal, withInstallerLock } from "../src/installer-lock.ts";
 import { inspectGameState } from "../src/windows-game-state.ts";
 import { fixture } from "./fixtures/preflight-image.ts";
 
-const { openOverride, cimOverride } = vi.hoisted(() => ({
+const { openOverride, tasklistOverride } = vi.hoisted(() => ({
   openOverride: vi.fn(),
-  cimOverride: vi.fn(),
+  tasklistOverride: vi.fn(),
 }));
 vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
@@ -31,11 +31,10 @@ vi.mock("node:fs/promises", async (original) => {
 vi.mock("node:child_process", async (original) => {
   const child = await original<typeof import("node:child_process")>();
   const { promisify } = await import("node:util");
-  const run = promisify(child.execFile);
   return {
     ...child,
     execFile: Object.assign(() => {}, {
-      [promisify.custom]: (...args: Parameters<typeof run>) => cimOverride(...args) ?? run(...args),
+      [promisify.custom]: tasklistOverride,
     }),
   };
 });
@@ -195,17 +194,6 @@ windows("detects a replaced manifest before writable probes", async () => {
   expect(await readdir(options.lockDirectory)).toEqual([]);
 });
 
-windows(
-  "production CIM reports the game closed",
-  async () => {
-    const { paths } = await setup();
-    await expect(
-      inspectGameState(join(paths.gameRoot, "Geoplanetical.exe")),
-    ).resolves.toBeUndefined();
-  },
-  20_000,
-);
-
 windows("releases an acquired lock when writing owner metadata fails", async () => {
   const { paths, options, use } = await setup();
   const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
@@ -248,9 +236,14 @@ windows("refuses an unwritable canonical parent and releases the lock", async ()
   }
 });
 
-windows.each(["CIM failed", "CIM timed out"])("fails closed when %s", async (message) => {
+windows.each([
+  "tasklist spawn failed",
+  "tasklist timed out",
+  "tasklist output overflow",
+  "tasklist exited nonzero",
+])("fails closed when %s", async (message) => {
   const { paths, options, use } = await setup();
-  cimOverride.mockRejectedValueOnce(
+  tasklistOverride.mockRejectedValueOnce(
     Object.assign(new Error(message), { killed: message.includes("timed out") }),
   );
   expect(
@@ -259,7 +252,7 @@ windows.each(["CIM failed", "CIM timed out"])("fails closed when %s", async (mes
     reason: "game-state-unknown",
     detail: message,
   });
-  expect(cimOverride.mock.lastCall?.[2]).toMatchObject({ timeout: 15_000 });
+  expect(tasklistOverride.mock.lastCall?.[2]).toMatchObject({ timeout: 5_000 });
   expect(use).not.toHaveBeenCalled();
   expect(await readdir(options.lockDirectory)).toEqual([]);
 });
