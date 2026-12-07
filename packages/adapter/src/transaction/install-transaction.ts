@@ -3,6 +3,13 @@ import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, mkdtemp, open, rmdir, stat, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { selectInstallPlatform } from "../platform/install-platform.ts";
+import {
+  classifyWithProfile,
+  type PreflightResult,
+  sameFileSnapshot,
+} from "../release/read-only-preflight.ts";
+import { type releaseProfile, supportedRelease } from "../release/release-profile.ts";
 import {
   detail,
   errorCode,
@@ -12,19 +19,12 @@ import {
   unlinkOwnedFile,
   withInstallerLock,
 } from "./installer-lock.ts";
-import {
-  classifyWithProfile,
-  type PreflightResult,
-  sameFileSnapshot,
-} from "./read-only-preflight.ts";
-import { type releaseProfile, supportedRelease } from "./release-profile.ts";
-import { inspectGameState } from "./windows-game-state.ts";
 
 type inputs = { gameRoot: string; manifestPath: string };
 type options = {
   profile?: releaseProfile;
   lockDirectory?: string;
-  gameState?: typeof inspectGameState;
+  gameState?: NonNullable<ReturnType<typeof selectInstallPlatform>>["inspectGameState"];
   freeBytes?: (path: string) => Promise<bigint>;
   probeName?: () => string;
 };
@@ -57,7 +57,8 @@ export async function withInstallTarget<T>(
   useTarget: (target: checkedTarget) => Promise<T>,
   options: options = {},
 ) {
-  if (process.platform !== "win32") {
+  const platform = selectInstallPlatform();
+  if (!platform) {
     return refusal("unsupported-platform", inputs.gameRoot, "The installer requires Windows.");
   }
   const profile = options.profile ?? supportedRelease;
@@ -165,7 +166,7 @@ export async function withInstallTarget<T>(
     }
   }
 
-  const query = options.gameState ?? inspectGameState;
+  const query = options.gameState ?? platform.inspectGameState;
   return withInstallerLock(
     gameRoot,
     async () => {

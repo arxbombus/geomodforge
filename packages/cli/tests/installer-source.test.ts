@@ -3,15 +3,17 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { realpath, withInstallerLock } from "../../adapter/src/installer-lock.ts";
-import { classifyWithProfile } from "../../adapter/src/read-only-preflight.ts";
-import { fixture } from "../../adapter/tests/fixtures/preflight-image.ts";
+import { classifyWithProfile } from "../../adapter/src/release/read-only-preflight.ts";
+import { realpath, withInstallerLock } from "../../adapter/src/transaction/installer-lock.ts";
+import { fixture } from "../../adapter/tests/release/fixtures/preflight-image.ts";
 import { runInstaller } from "../src/run-installer.ts";
 
 const { transaction, classify } = vi.hoisted(() => ({ transaction: vi.fn(), classify: vi.fn() }));
-vi.mock("../../adapter/src/install-transaction.ts", () => ({ withInstallTarget: transaction }));
-vi.mock("../../adapter/src/read-only-preflight.ts", async (original) => ({
-  ...(await original<typeof import("../../adapter/src/read-only-preflight.ts")>()),
+vi.mock("../../adapter/src/transaction/install-transaction.ts", () => ({
+  withInstallTarget: transaction,
+}));
+vi.mock("../../adapter/src/release/read-only-preflight.ts", async (original) => ({
+  ...(await original<typeof import("../../adapter/src/release/read-only-preflight.ts")>()),
   classifyPreflight: classify,
 }));
 
@@ -95,7 +97,7 @@ test.each([false, true])(
             paths.manifestPath,
           ]),
         ).toBe(editedAsar ? 1 : 0);
-        expect(JSON.parse(stdout.mock.calls[0][0])).toEqual(expected);
+        expect(JSON.parse(stdout.mock.calls[0]?.[0])).toEqual(expected);
         expect(transaction).not.toHaveBeenCalled();
         expect(await inventory(root)).toEqual(before);
         return "checked";

@@ -1,6 +1,6 @@
-import { matchBindings } from "../packages/adapter/src/binding-catalog.ts";
-import { readBindingSources } from "../packages/adapter/src/binding-sources.ts";
-import { supportedRelease } from "../packages/adapter/src/release-profile.ts";
+import { matchBindings } from "../packages/adapter/src/release/binding-catalog.ts";
+import { readBindingSources } from "../packages/adapter/src/release/binding-sources.ts";
+import { supportedRelease } from "../packages/adapter/src/release/release-profile.ts";
 
 try {
   const [option, gameRoot, ...extra] = process.argv.slice(2);

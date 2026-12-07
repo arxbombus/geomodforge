@@ -1,7 +1,7 @@
 ﻿import { execFile } from "node:child_process";
 import { win32 } from "node:path";
 import { promisify } from "node:util";
-import { detail, refusal } from "./installer-lock.ts";
+import { detail, refusal } from "../../transaction/installer-lock.ts";
 
 const runTasklist = promisify(execFile);
 const tasklistRow = /^"([^"]+)","\d+","(?:[^"]|"")*","\d+","(?:[^"]|"")*"$/;

@@ -2,16 +2,16 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { checkValue, InputMismatch, readRange } from "./binding-sources.ts";
+import { readPe } from "../integrity/pe-integrity.ts";
+import { checkValue, InputMismatch, readRange } from "../release/binding-sources.ts";
+import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
   StageFileError,
   type stageDirectory,
-} from "./install-transaction.ts";
-import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
-import { readPe } from "./pe-integrity.ts";
-import { sameFileSnapshot } from "./read-only-preflight.ts";
+} from "../transaction/install-transaction.ts";
+import { detail, errorCode, pathKey, realpath, refusal } from "../transaction/installer-lock.ts";
 
 const chunkSize = 1024 * 1024;
 const digestLength = 64;

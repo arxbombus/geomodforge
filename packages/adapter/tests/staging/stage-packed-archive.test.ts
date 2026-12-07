@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -11,13 +12,16 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { extractFile, getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
-import { bindingCatalog, packedPaths, workerEntryPath } from "../src/binding-catalog.ts";
-import { withInstallTarget, withStageDirectory } from "../src/install-transaction.ts";
-import { stagePackedArchive } from "../src/stage-packed-archive.ts";
-import { fixture } from "./fixtures/preflight-image.ts";
+import { bindingCatalog, packedPaths, workerEntryPath } from "../../src/release/binding-catalog.ts";
+import { stagePackedArchive } from "../../src/staging/stage-packed-archive.ts";
+import {
+  withInstallTarget,
+  withStageDirectory,
+} from "../../src/transaction/install-transaction.ts";
+import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
 
 const { redirect, overrideOpen } = vi.hoisted(() => ({ redirect: vi.fn(), overrideOpen: vi.fn() }));
 vi.mock("node:fs/promises", async (original) => {
@@ -39,7 +43,7 @@ afterEach(async () => {
 const hash = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 
 async function setup(settings?: Parameters<typeof fixture>[1]) {
-  const root = await mkdtemp(join(tmpdir(), "geomodkit-stage-test-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-stage-test-"));
   roots.push(root);
   const { paths, profile } = await fixture(
     { gameRoot: join(root, "game"), manifestPath: join(root, "manifest.acf") },
@@ -65,18 +69,19 @@ async function setup(settings?: Parameters<typeof fixture>[1]) {
     return { names, hashes };
   }
   const before = await inventory();
-  async function unchanged(stage?: string, beforeLock = false) {
+  async function unchanged(stage?: string, beforeLock = false, portable = false) {
     const after = await inventory();
     if (stage) {
-      const prefix = stage.slice(paths.gameRoot.length + 1);
+      const prefix = relative(paths.gameRoot, stage);
       expect(
-        after.names.filter((name) => name === prefix || name.startsWith(`${prefix}\\`)),
+        after.names.filter((name) => name === prefix || name.startsWith(`${prefix}${sep}`)),
       ).toEqual([prefix, join(prefix, "app.asar")]);
       after.names = after.names.filter(
-        (name) => name !== prefix && !name.startsWith(`${prefix}\\`),
+        (name) => name !== prefix && !name.startsWith(`${prefix}${sep}`),
       );
     }
     expect(after).toEqual(before);
+    if (portable) return;
     if (beforeLock) {
       await expect(readdir(options.lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
     } else {
@@ -102,86 +107,79 @@ function verifyEntry(archive: string, path: string) {
   return bytes;
 }
 
-windows(
-  "independently resolves exact replacements and verifies archive and block hashes",
-  async () => {
-    const { root, paths, options, archive, unchanged } = await setup({ multiBlock: true });
-    const result = await withInstallTarget(
-      paths,
-      (target) =>
-        withStageDirectory(target, async (stage) => {
-          const staged = await stagePackedArchive(target, stage);
-          if ("status" in staged) throw new Error(JSON.stringify(staged));
-          const stagedBytes = await readFile(staged.path);
-          const raw = getRawHeader(staged.path);
-          expect((await stat(stage.path, { bigint: true })).dev).toBe(target.asarSnapshot.dev);
-          expect(staged.sizeBytes).toBe(stagedBytes.length);
-          expect(staged.sha256).toBe(hash(stagedBytes));
-          expect(staged.headerJsonSha256).toBe(hash(raw.headerString));
-          expect(getRawHeader(archive).headerString).not.toBe(raw.headerString);
-          for (const [index, name, tag] of [
-            [0, "main-game-window", "main"],
-            [1, "preload-desktop", "preload"],
-            [2, "renderer-shell", "renderer"],
-          ] as const) {
-            const path = packedPaths[index];
-            const source = extractFile(archive, path);
-            const binding = bindingCatalog.find((entry) => entry.name === name);
-            if (!binding) throw new Error("Missing fixture binding.");
-            const start = source.indexOf(binding.literal);
-            expect(start).toBeGreaterThanOrEqual(0);
-            const expected = Buffer.concat([
-              source.subarray(0, start),
-              Buffer.from(`/* geomodkit-stage-${tag} */`),
-              source.subarray(start),
-            ]);
-            expect(verifyEntry(staged.path, path).equals(expected)).toBe(true);
-          }
-          const renderer = statFile(staged.path, packedPaths[2]);
-          expect(renderer).toMatchObject({
-            integrity: { blocks: [expect.any(String), expect.any(String)] },
-          });
-          expect(extractFile(staged.path, "unrelated.txt")).toEqual(
-            extractFile(archive, "unrelated.txt"),
-          );
-          expect(statFile(staged.path, workerEntryPath)).toEqual(
-            statFile(archive, workerEntryPath),
-          );
-          const original = await readFile(archive);
-          const dataStart = getRawHeader(archive).headerSize + 8;
-          const stagedStart = raw.headerSize + 8;
-          expect(
-            stagedBytes
-              .subarray(stagedStart, stagedStart + original.length - dataStart)
-              .equals(original.subarray(dataStart)),
-          ).toBe(true);
-
-          const first = statFile(staged.path, packedPaths[0]);
-          if (!("offset" in first) || !first.integrity) throw new Error("Missing packed metadata.");
-          const tamperedData = Buffer.from(stagedBytes);
-          tamperedData[stagedStart + Number(first.offset)] ^= 1;
-          const tamperedBlocks = Buffer.from(stagedBytes);
-          const blockHash = first.integrity.blocks[0];
-          const index = raw.headerString.indexOf(`"blocks":["${blockHash}`) + '"blocks":["'.length;
-          const byteIndex = 16 + Buffer.byteLength(raw.headerString.slice(0, index));
-          tamperedBlocks[byteIndex] = blockHash[0] === "0" ? 49 : 48;
-          for (const [name, bytes] of [
-            ["data", tamperedData],
-            ["block", tamperedBlocks],
-          ] as const) {
-            const corrupted = join(root, `${name}.asar`);
-            await writeFile(corrupted, bytes);
-            expect(extractFile(corrupted, packedPaths[0]).length).toBe(first.size);
-            expect(() => verifyEntry(corrupted, packedPaths[0])).toThrow();
-          }
-          return "verified";
-        }),
-      options,
+test("independently resolves exact replacements and verifies archive and block hashes", async () => {
+  const { root, paths, options, archive, unchanged } = await setup({ multiBlock: true });
+  const target = await checkedFixture(paths, options.profile);
+  const result = await withStageDirectory(target, async (stage) => {
+    const staged = await stagePackedArchive(target, stage);
+    if ("status" in staged) throw new Error(JSON.stringify(staged));
+    const stagedBytes = await readFile(staged.path);
+    const raw = getRawHeader(staged.path);
+    expect((await stat(stage.path, { bigint: true })).dev).toBe(target.asarSnapshot.dev);
+    expect(staged.sizeBytes).toBe(stagedBytes.length);
+    expect(staged.sha256).toBe(hash(stagedBytes));
+    expect(staged.headerJsonSha256).toBe(hash(raw.headerString));
+    expect(getRawHeader(archive).headerString).not.toBe(raw.headerString);
+    for (const [index, name, tag] of [
+      [0, "main-game-window", "main"],
+      [1, "preload-desktop", "preload"],
+      [2, "renderer-shell", "renderer"],
+    ] as const) {
+      const path = packedPaths[index];
+      const source = extractFile(archive, path);
+      const binding = bindingCatalog.find((entry) => entry.name === name);
+      if (!binding) throw new Error("Missing fixture binding.");
+      const start = source.indexOf(binding.literal);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const expected = Buffer.concat([
+        source.subarray(0, start),
+        Buffer.from(`/* geomodkit-stage-${tag} */`),
+        source.subarray(start),
+      ]);
+      expect(verifyEntry(staged.path, path).equals(expected)).toBe(true);
+    }
+    const renderer = statFile(staged.path, packedPaths[2]);
+    expect(renderer).toMatchObject({
+      integrity: { blocks: [expect.any(String), expect.any(String)] },
+    });
+    expect(extractFile(staged.path, "unrelated.txt")).toEqual(
+      extractFile(archive, "unrelated.txt"),
     );
-    expect(result).toBe("verified");
-    await unchanged();
-  },
-);
+    expect(statFile(staged.path, workerEntryPath)).toEqual(statFile(archive, workerEntryPath));
+    const original = await readFile(archive);
+    const dataStart = getRawHeader(archive).headerSize + 8;
+    const stagedStart = raw.headerSize + 8;
+    expect(
+      stagedBytes
+        .subarray(stagedStart, stagedStart + original.length - dataStart)
+        .equals(original.subarray(dataStart)),
+    ).toBe(true);
+
+    const first = statFile(staged.path, packedPaths[0]);
+    if (!("offset" in first) || !first.integrity) throw new Error("Missing packed metadata.");
+    const tamperedData = Buffer.from(stagedBytes);
+    const byte = stagedStart + Number(first.offset);
+    tamperedData.writeUInt8(tamperedData.readUInt8(byte) ^ 1, byte);
+    const tamperedBlocks = Buffer.from(stagedBytes);
+    const blockHash = first.integrity.blocks[0];
+    if (!blockHash) throw new Error("Missing block hash.");
+    const index = raw.headerString.indexOf(`"blocks":["${blockHash}`) + '"blocks":["'.length;
+    const byteIndex = 16 + Buffer.byteLength(raw.headerString.slice(0, index));
+    tamperedBlocks[byteIndex] = blockHash[0] === "0" ? 49 : 48;
+    for (const [name, bytes] of [
+      ["data", tamperedData],
+      ["block", tamperedBlocks],
+    ] as const) {
+      const corrupted = join(root, `${name}.asar`);
+      await writeFile(corrupted, bytes);
+      expect(extractFile(corrupted, packedPaths[0]).length).toBe(first.size);
+      expect(() => verifyEntry(corrupted, packedPaths[0])).toThrow();
+    }
+    return "verified";
+  });
+  expect(result).toBe("verified");
+  await unchanged(undefined, false, true);
+});
 
 windows.each([0, 2] as const)(
   "rejects selected binding count %s before staging",

@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { bin, version } from "../../package.json";
+import metadata from "../../package.json" with { type: "json" };
+
+const { bin, version } = metadata;
 
 const entry = fileURLToPath(new URL(`../../${bin.geomodkit}`, import.meta.url));
 

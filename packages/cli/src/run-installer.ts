@@ -1,7 +1,7 @@
 import { Ansis } from "ansis";
 import { cli, isArgsValidationError, isCommandNotFoundError } from "gunshi";
-import { withInstallTarget } from "../../adapter/src/install-transaction.ts";
-import { classifyPreflight } from "../../adapter/src/read-only-preflight.ts";
+import { classifyPreflight } from "../../adapter/src/release/read-only-preflight.ts";
+import { withInstallTarget } from "../../adapter/src/transaction/install-transaction.ts";
 
 export async function runInstaller(args: string[]) {
   const color = new Ansis(process.stderr.isTTY ? undefined : 0);

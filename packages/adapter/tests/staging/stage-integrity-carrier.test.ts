@@ -1,14 +1,17 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getRawHeader } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
-import { withInstallTarget, withStageDirectory } from "../src/install-transaction.ts";
-import { stageIntegrityCarrier } from "../src/stage-integrity-carrier.ts";
-import { stagePackedArchive } from "../src/stage-packed-archive.ts";
-import { locate } from "./fixtures/inspect-integrity.ts";
-import { fixture } from "./fixtures/preflight-image.ts";
+import { stageIntegrityCarrier } from "../../src/staging/stage-integrity-carrier.ts";
+import { stagePackedArchive } from "../../src/staging/stage-packed-archive.ts";
+import {
+  withInstallTarget,
+  withStageDirectory,
+} from "../../src/transaction/install-transaction.ts";
+import { locate } from "../integrity/fixtures/inspect-integrity.ts";
+import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
 
 const overrideOpen = vi.hoisted(() => vi.fn());
 vi.mock("node:fs/promises", async (original) => {
@@ -40,8 +43,8 @@ function verifyPair(bytes: Buffer, archive: string) {
   return expected;
 }
 
-async function setup(edit?: (bytes: Buffer) => Buffer | undefined) {
-  const root = await mkdtemp(join(tmpdir(), "geomodkit-carrier-"));
+async function setup(edit?: (bytes: Buffer) => Buffer | undefined, portable = false) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-carrier-"));
   roots.push(root);
   const { paths, profile } = await fixture({
     gameRoot: join(root, "game"),
@@ -63,13 +66,15 @@ async function setup(edit?: (bytes: Buffer) => Buffer | undefined) {
   ];
   const hashes = () => Promise.all(inputs.map(async (path) => hash(await readFile(path))));
   const before = await hashes();
-  const run = <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
-    withInstallTarget(paths, use, {
-      profile,
-      lockDirectory,
-      gameState: async () => undefined,
-      freeBytes: async () => 100_000_000n,
-    });
+  const run = async <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
+    portable
+      ? use(await checkedFixture(paths, profile))
+      : withInstallTarget(paths, use, {
+          profile,
+          lockDirectory,
+          gameState: async () => undefined,
+          freeBytes: async () => 100_000_000n,
+        });
   const staged = () =>
     run((target) =>
       withStageDirectory(target, (stage) => stageIntegrityCarrier(target, stage, digest)),
@@ -81,50 +86,48 @@ async function setup(edit?: (bytes: Buffer) => Buffer | undefined) {
         (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodkit-stage-")),
       ).toEqual([]);
     }
-    expect(
-      await readdir(lockDirectory).catch((error) => {
-        if (error.code === "ENOENT") return [];
-        throw error;
-      }),
-    ).toEqual([]);
+    if (!portable)
+      expect(
+        await readdir(lockDirectory).catch((error) => {
+          if (error.code === "ENOENT") return [];
+          throw error;
+        }),
+      ).toEqual([]);
   }
   return { root, exe, bytes, run, staged, cleaned };
 }
 
-windows(
-  "independently verifies the staged pair and preserves all bytes outside the digest",
-  async () => {
-    const { run, bytes, cleaned } = await setup((bytes) => {
-      const { offset } = locate(bytes);
-      bytes.copy(bytes, 384, offset, offset + 64);
-    });
-    expect(
-      await run((target) =>
-        withStageDirectory(target, async (stage) => {
-          const archive = await stagePackedArchive(target, stage);
-          if ("status" in archive) throw new Error(JSON.stringify(archive));
-          const carrier = await stageIntegrityCarrier(target, stage, archive.headerJsonSha256);
-          if ("status" in carrier) throw new Error(JSON.stringify(carrier));
-          const actual = await readFile(carrier.path);
-          const expected = verifyPair(actual, archive.path);
-          const { offset, length, payload } = locate(bytes);
-          expect(locate(actual)).toMatchObject({ offset, length, payload });
-          expect(actual.subarray(0, offset).equals(bytes.subarray(0, offset))).toBe(true);
-          expect(actual.subarray(offset + 64).equals(bytes.subarray(offset + 64))).toBe(true);
-          expect(carrier).toMatchObject({
-            path: join(stage.path, name),
-            sizeBytes: bytes.length,
-            sha256: hash(actual),
-            headerJsonSha256: expected,
-          });
-          expect(() => verifyPair(bytes, archive.path)).toThrow();
-          return true;
-        }),
-      ),
-    ).toBe(true);
-    await cleaned();
-  },
-);
+test("independently verifies the staged pair and preserves all bytes outside the digest", async () => {
+  const { run, bytes, cleaned } = await setup((bytes) => {
+    const { offset } = locate(bytes);
+    bytes.copy(bytes, 384, offset, offset + 64);
+  }, true);
+  expect(
+    await run((target) =>
+      withStageDirectory(target, async (stage) => {
+        const archive = await stagePackedArchive(target, stage);
+        if ("status" in archive) throw new Error(JSON.stringify(archive));
+        const carrier = await stageIntegrityCarrier(target, stage, archive.headerJsonSha256);
+        if ("status" in carrier) throw new Error(JSON.stringify(carrier));
+        const actual = await readFile(carrier.path);
+        const expected = verifyPair(actual, archive.path);
+        const { offset, length, payload } = locate(bytes);
+        expect(locate(actual)).toMatchObject({ offset, length, payload });
+        expect(actual.subarray(0, offset).equals(bytes.subarray(0, offset))).toBe(true);
+        expect(actual.subarray(offset + 64).equals(bytes.subarray(offset + 64))).toBe(true);
+        expect(carrier).toMatchObject({
+          path: join(stage.path, name),
+          sizeBytes: bytes.length,
+          sha256: hash(actual),
+          headerJsonSha256: expected,
+        });
+        expect(() => verifyPair(bytes, archive.path)).toThrow();
+        return true;
+      }),
+    ),
+  ).toBe(true);
+  await cleaned();
+});
 
 windows.each([
   "missing",
@@ -179,7 +182,17 @@ windows.each(["inside", "outside"])("rejects readback tampering %s the digest", 
     return (async () => {
       const handle = await actual.open(path, "r");
       const read = handle.read.bind(handle);
-      vi.spyOn(handle, "read").mockImplementation(async (buffer, offset, length, position) => {
+      vi.spyOn(
+        handle as {
+          read: (
+            buffer: Buffer,
+            offset: number,
+            length: number,
+            position: number,
+          ) => Promise<{ bytesRead: number; buffer: Buffer }>;
+        },
+        "read",
+      ).mockImplementation(async (buffer, offset, length, position) => {
         const result = await read(buffer, offset, length, position);
         const index = kind === "inside" ? locate(bytes).offset : 384;
         if (
@@ -188,7 +201,8 @@ windows.each(["inside", "outside"])("rejects readback tampering %s the digest", 
           position <= index &&
           index < position + result.bytesRead
         ) {
-          (buffer as Buffer)[offset + index - position] ^= 1;
+          const byte = offset + index - position;
+          buffer.writeUInt8(buffer.readUInt8(byte) ^ 1, byte);
         }
         return result;
       });
@@ -255,7 +269,17 @@ windows.each([
             vi.spyOn(handle, "stat").mockRejectedValueOnce(error);
           } else {
             const read = handle.read.bind(handle);
-            vi.spyOn(handle, "read").mockImplementation((buffer, offset, length, position) => {
+            vi.spyOn(
+              handle as {
+                read: (
+                  buffer: Buffer,
+                  offset: number,
+                  length: number,
+                  position: number,
+                ) => Promise<{ bytesRead: number; buffer: Buffer }>;
+              },
+              "read",
+            ).mockImplementation((buffer, offset, length, position) => {
               if (position === 1024 * 1024) return Promise.reject(error);
               return read(buffer, offset, length, position);
             });

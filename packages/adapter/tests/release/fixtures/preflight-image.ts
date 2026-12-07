@@ -1,13 +1,15 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   bindingCatalog,
   looseWorkerPath,
   packedPaths,
   workerEntryPath,
-} from "../../src/binding-catalog.ts";
-import { sha256 } from "../../src/binding-sources.ts";
-import { type releaseProfile, supportedRelease } from "../../src/release-profile.ts";
+} from "../../../src/release/binding-catalog.ts";
+import { sha256 } from "../../../src/release/binding-sources.ts";
+import { classifyWithProfile } from "../../../src/release/read-only-preflight.ts";
+import { type releaseProfile, supportedRelease } from "../../../src/release/release-profile.ts";
+import type { checkedTarget } from "../../../src/transaction/install-transaction.ts";
 
 function peImage(integrity: releaseProfile["archiveIntegrity"], digest: string) {
   const image = Buffer.alloc(1024);
@@ -162,4 +164,27 @@ export async function fixture(
     await writeFile(path, bytes);
   }
   return { paths, profile };
+}
+
+export async function checkedFixture(
+  paths: Pick<checkedTarget, "gameRoot" | "manifestPath">,
+  profile: checkedTarget["profile"],
+): Promise<checkedTarget> {
+  const preflight = await classifyWithProfile(paths, profile);
+  if (preflight.status !== "clean") throw new Error(JSON.stringify(preflight));
+  const executable = join(paths.gameRoot, profile.executable.path);
+  const asar = join(paths.gameRoot, profile.asar.path);
+  const worker = join(paths.gameRoot, profile.looseWorker.path);
+  return {
+    ...paths,
+    profile,
+    preflight,
+    executable,
+    asar,
+    worker,
+    rootSnapshot: await stat(paths.gameRoot, { bigint: true }),
+    executableSnapshot: await stat(executable, { bigint: true }),
+    asarSnapshot: await stat(asar, { bigint: true }),
+    workerSnapshot: await stat(worker, { bigint: true }),
+  };
 }

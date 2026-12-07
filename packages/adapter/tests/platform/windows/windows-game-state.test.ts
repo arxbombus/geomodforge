@@ -1,5 +1,5 @@
 ﻿import { expect, test, vi } from "vitest";
-import { inspectGameState } from "../src/windows-game-state.ts";
+import { inspectGameState } from "../../../src/platform/windows/game-state.ts";
 
 const executable = "C:\\Fixture\\Geoplanetical.exe";
 

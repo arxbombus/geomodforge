@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, open, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { readPe } from "../integrity/pe-integrity.ts";
 import { type BindingRange, looseWorkerPath, matchBindings } from "./binding-catalog.ts";
 import {
   checkValue,
@@ -13,7 +14,6 @@ import {
   readWorker,
   sha256,
 } from "./binding-sources.ts";
-import { readPe } from "./pe-integrity.ts";
 import { type releaseProfile, supportedRelease } from "./release-profile.ts";
 
 type Inputs = { gameRoot: string; manifestPath: string };

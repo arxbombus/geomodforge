@@ -19,6 +19,7 @@
     "typecheck:tooling": "tsc --noEmit -p tsconfig.json",
     "typecheck:sdk": "tsc --noEmit -p packages/sdk/tsconfig.json",
     "typecheck:cli": "tsc --noEmit -p packages/cli/tsconfig.json",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
     "build:js": "tsdown --config tsdown.config.ts",
     "build:types": "tsc -p packages/sdk/tsconfig.build.json",
     "build": "pnpm run build:js && pnpm run build:types",

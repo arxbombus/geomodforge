@@ -9,16 +9,18 @@ import {
   looseWorkerPath,
   matchBindings,
   packedPaths,
-} from "../src/binding-catalog.ts";
-import { readBindingSources } from "../src/binding-sources.ts";
-import { supportedRelease } from "../src/release-profile.ts";
+} from "../../src/release/binding-catalog.ts";
+import { readBindingSources } from "../../src/release/binding-sources.ts";
+import { supportedRelease } from "../../src/release/release-profile.ts";
 
 function makeSources(entries: readonly BindingEntry[] = bindingCatalog) {
-  const texts = new Map([...packedPaths, looseWorkerPath].map((path) => [path, "é\n"] as const));
+  const texts = new Map<BindingEntry["source"]["path"], string>(
+    ([...packedPaths, looseWorkerPath] as const).map((path) => [path, "\u00e9\n"] as const),
+  );
   for (const { source, literal } of entries) {
     texts.set(source.path, `${texts.get(source.path)}${literal}\n`);
   }
-  return new Map([...texts].map(([path, text]) => [path, Buffer.from(text)]));
+  return new Map([...texts].map(([path, text]) => [path, Buffer.from(text)] as const));
 }
 
 test("returns catalog-ordered byte ranges with exclusive ends", () => {

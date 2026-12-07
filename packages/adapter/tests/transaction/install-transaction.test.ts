@@ -12,10 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { withInstallTarget } from "../src/install-transaction.ts";
-import { refusal, withInstallerLock } from "../src/installer-lock.ts";
-import { inspectGameState } from "../src/windows-game-state.ts";
-import { fixture } from "./fixtures/preflight-image.ts";
+import { inspectGameState } from "../../src/platform/windows/game-state.ts";
+import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
+import { refusal, withInstallerLock } from "../../src/transaction/installer-lock.ts";
+import { fixture } from "../release/fixtures/preflight-image.ts";
 
 const { openOverride, tasklistOverride } = vi.hoisted(() => ({
   openOverride: vi.fn(),
@@ -129,7 +129,9 @@ windows("serializes junction aliases and preserves an exited holder's lock", asy
       },
     });
     expect(child.status).toBe(0);
-    const lock = join(options.lockDirectory, names[0]);
+    const [name] = names;
+    if (!name) throw new Error("Missing lock file.");
+    const lock = join(options.lockDirectory, name);
     await writeFile(lock, JSON.stringify({ pid: child.pid, root: paths.gameRoot }));
     expect(await withInstallTarget(paths, use, options)).toMatchObject({
       reason: "target-lock-stale",
@@ -350,4 +352,22 @@ windows("refuses an in-place manifest edit during the final game query", async (
   expect(options.gameState).toHaveBeenCalledTimes(2);
   expect(use).not.toHaveBeenCalled();
   expect(await readdir(options.lockDirectory)).toEqual([]);
+});
+
+test("refuses an unsupported host before touching the target or lock directory", async () => {
+  const { paths, options, use } = await setup();
+  const before = (await readdir(paths.gameRoot, { recursive: true })).sort();
+  vi.stubGlobal("process", Object.create(process, { platform: { value: "darwin" } }));
+  try {
+    await expect(withInstallTarget(paths, use, options)).resolves.toMatchObject({
+      reason: "unsupported-platform",
+      path: paths.gameRoot,
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(use).not.toHaveBeenCalled();
+  expect(options.gameState).not.toHaveBeenCalled();
+  expect((await readdir(paths.gameRoot, { recursive: true })).sort()).toEqual(before);
+  await expect(readdir(options.lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
 });

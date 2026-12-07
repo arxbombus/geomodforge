@@ -1,5 +1,5 @@
-﻿import { withInstallTarget } from "../../src/install-transaction.ts";
-import { prepareInstallTransaction } from "../../src/rollback-journal.ts";
+﻿import { withInstallTarget } from "../../../src/transaction/install-transaction.ts";
+import { prepareInstallTransaction } from "../../../src/transaction/rollback-journal.ts";
 
 process.once("message", async ({ paths, profile, lockDirectory }) => {
   const outcome = await withInstallTarget(

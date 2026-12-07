@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { supportedRelease } from "../src/release-profile.js";
+import { supportedRelease } from "../../src/release/release-profile.ts";
 
 test("identifies the supported Windows Steam specimen", () => {
   expect(supportedRelease).toMatchObject({

@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { packedPaths } from "../src/binding-catalog.ts";
-import { classifyPreflight, classifyWithProfile } from "../src/read-only-preflight.ts";
+import { packedPaths } from "../../src/release/binding-catalog.ts";
+import { classifyPreflight, classifyWithProfile } from "../../src/release/read-only-preflight.ts";
 
 import { fixture } from "./fixtures/preflight-image.ts";
 

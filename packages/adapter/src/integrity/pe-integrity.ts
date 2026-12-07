@@ -1,6 +1,6 @@
 import type { FileHandle } from "node:fs/promises";
-import { checkValue, decode, readRange } from "./binding-sources.ts";
-import type { releaseProfile } from "./release-profile.ts";
+import { checkValue, decode, readRange } from "../release/binding-sources.ts";
+import type { releaseProfile } from "../release/release-profile.ts";
 
 export async function readPe(file: FileHandle, size: number) {
   async function read(start: number, length: number) {

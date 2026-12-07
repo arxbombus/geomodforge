@@ -1,16 +1,16 @@
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { bindingCatalog, looseWorkerPath, workerEntryPath } from "./binding-catalog.ts";
-import { checkValue, InputMismatch, readWorker, sha256 } from "./binding-sources.ts";
+import { bindingCatalog, looseWorkerPath, workerEntryPath } from "../release/binding-catalog.ts";
+import { checkValue, InputMismatch, readWorker, sha256 } from "../release/binding-sources.ts";
+import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
   StageFileError,
   type stageDirectory,
-} from "./install-transaction.ts";
-import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
-import { sameFileSnapshot } from "./read-only-preflight.ts";
+} from "../transaction/install-transaction.ts";
+import { detail, errorCode, pathKey, realpath, refusal } from "../transaction/installer-lock.ts";
 import { workerStagePayload } from "./worker-stage-payload.ts";
 
 const payloadSha256 = "f382e6924e320c1ebef2590cadc6e9e0685768bf11ea36ff72375cf8110f53b6";

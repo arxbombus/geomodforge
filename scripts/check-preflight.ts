@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { classifyPreflight } from "../packages/adapter/src/read-only-preflight.ts";
+import { classifyPreflight } from "../packages/adapter/src/release/read-only-preflight.ts";
 
 try {
   const { values } = parseArgs({

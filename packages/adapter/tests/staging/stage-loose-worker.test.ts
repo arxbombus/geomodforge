@@ -1,21 +1,24 @@
 ﻿import { createHash } from "node:crypto";
-import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { bindingCatalog, workerEntryPath } from "../src/binding-catalog.ts";
-import { InputMismatch, readWorker } from "../src/binding-sources.ts";
-import { withInstallTarget, withStageDirectory } from "../src/install-transaction.ts";
-import { stageLooseWorker } from "../src/stage-loose-worker.ts";
-import { workerStagePayload } from "../src/worker-stage-payload.ts";
-import { fixture } from "./fixtures/preflight-image.ts";
+import { bindingCatalog, workerEntryPath } from "../../src/release/binding-catalog.ts";
+import { InputMismatch, readWorker } from "../../src/release/binding-sources.ts";
+import { stageLooseWorker } from "../../src/staging/stage-loose-worker.ts";
+import { workerStagePayload } from "../../src/staging/worker-stage-payload.ts";
+import {
+  withInstallTarget,
+  withStageDirectory,
+} from "../../src/transaction/install-transaction.ts";
+import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
 
 const overrideOpen = vi.hoisted(() => vi.fn());
-vi.mock(import("../src/binding-sources.ts"), async (original) => {
+vi.mock(import("../../src/release/binding-sources.ts"), async (original) => {
   const sources = await original();
   return { ...sources, readWorker: vi.fn(sources.readWorker) };
 });
-vi.mock("../src/worker-stage-payload.ts", { spy: true });
+vi.mock("../../src/staging/worker-stage-payload.ts", { spy: true });
 vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
   return {
@@ -39,12 +42,12 @@ const name = "simulation-worker.bundle.js";
 const boot = bindingCatalog.find(({ name }) => name === "worker-campaign-boot")?.literal ?? "";
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-async function setup(transformWorker?: (bytes: Buffer) => Buffer) {
-  const root = await mkdtemp(join(tmpdir(), "geomodkit-loose-stage-"));
+async function setup(transformWorker?: (bytes: Buffer) => Buffer, portable = false) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-loose-stage-"));
   roots.push(root);
   const { paths, profile } = await fixture(
     { gameRoot: join(root, "game"), manifestPath: join(root, "manifest.acf") },
-    { transformWorker },
+    transformWorker ? { transformWorker } : {},
   );
   const lockDirectory = join(root, "locks");
   const options = {
@@ -62,69 +65,68 @@ async function setup(transformWorker?: (bytes: Buffer) => Buffer) {
   ];
   const hashes = () => Promise.all(inputs.map(async (path) => hash(await readFile(path))));
   const before = await hashes();
-  const run = <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
-    withInstallTarget(paths, use, options);
+  const run = async <T>(use: Parameters<typeof withInstallTarget<T>>[1]) =>
+    portable ? use(await checkedFixture(paths, profile)) : withInstallTarget(paths, use, options);
   async function cleaned(workerBytes = bytes) {
     expect(await hashes()).toEqual([hash(workerBytes), ...before.slice(1)]);
     expect(
       (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodkit-stage-")),
     ).toEqual([]);
-    expect(await readdir(lockDirectory)).toEqual([]);
+    if (!portable) expect(await readdir(lockDirectory)).toEqual([]);
   }
 
   return { root, bytes, worker, run, cleaned, hashes, before };
 }
 
-windows(
-  "verifies the splice and ordered block integrity while retaining the original inputs",
-  async () => {
-    const { run, bytes, cleaned, hashes, before, worker } = await setup((bindings) =>
+test("verifies the splice and ordered block integrity while retaining the original inputs", async () => {
+  const { run, bytes, cleaned, hashes, before, worker } = await setup(
+    (bindings) =>
       Buffer.concat([Buffer.alloc(blockSize, 65), Buffer.alloc(blockSize, 66), bindings]),
-    );
-    const offset = bytes.indexOf(boot);
-    expect(offset).toBeGreaterThanOrEqual(2 * blockSize);
-    expect(
-      await run((target) =>
-        withStageDirectory(target, async (stage) => {
-          const staged = await stageLooseWorker(target, stage);
-          if ("status" in staged) throw new Error(JSON.stringify(staged));
-          const actual = await readFile(staged.path);
-          const expected = Buffer.concat([
-            bytes.subarray(0, offset),
-            payload,
-            bytes.subarray(offset),
-          ]);
-          expect(actual.equals(expected)).toBe(true);
-          expect(staged).toMatchObject({
-            path: join(stage.path, name),
-            targetPath: worker,
-            workerEntryPath,
-            originalSizeBytes: bytes.length,
-            originalSha256: hash(bytes),
-            payloadOffset: offset,
-            payloadSizeBytes: payload.length,
-            payloadSha256: hash(actual.subarray(offset, offset + payload.length)),
-            sizeBytes: expected.length,
-            sha256: hash(actual),
-            integrity: {
-              algorithm: "SHA256",
-              hash: hash(actual),
-              blockSize,
-              blocks: [
-                hash(actual.subarray(0, blockSize)),
-                hash(actual.subarray(blockSize, 2 * blockSize)),
-                hash(actual.subarray(2 * blockSize)),
-              ],
-            },
-          });
-          expect(await hashes()).toEqual(before);
-          return "verified";
-        }),
-      ),
-    ).toBe("verified");
-    await cleaned();
-  },
-);
+    true,
+  );
+  const offset = bytes.indexOf(boot);
+  expect(offset).toBeGreaterThanOrEqual(2 * blockSize);
+  expect(
+    await run((target) =>
+      withStageDirectory(target, async (stage) => {
+        const staged = await stageLooseWorker(target, stage);
+        if ("status" in staged) throw new Error(JSON.stringify(staged));
+        const actual = await readFile(staged.path);
+        const expected = Buffer.concat([
+          bytes.subarray(0, offset),
+          payload,
+          bytes.subarray(offset),
+        ]);
+        expect(actual.equals(expected)).toBe(true);
+        expect(staged).toMatchObject({
+          path: join(stage.path, name),
+          targetPath: worker,
+          workerEntryPath,
+          originalSizeBytes: bytes.length,
+          originalSha256: hash(bytes),
+          payloadOffset: offset,
+          payloadSizeBytes: payload.length,
+          payloadSha256: hash(actual.subarray(offset, offset + payload.length)),
+          sizeBytes: expected.length,
+          sha256: hash(actual),
+          integrity: {
+            algorithm: "SHA256",
+            hash: hash(actual),
+            blockSize,
+            blocks: [
+              hash(actual.subarray(0, blockSize)),
+              hash(actual.subarray(blockSize, 2 * blockSize)),
+              hash(actual.subarray(2 * blockSize)),
+            ],
+          },
+        });
+        expect(await hashes()).toEqual(before);
+        return "verified";
+      }),
+    ),
+  ).toBe("verified");
+  await cleaned();
+});
 
 windows("rejects an appended byte before opening the stage", async () => {
   const { run, bytes, worker, cleaned } = await setup();
@@ -169,7 +171,7 @@ windows("preserves a replacement at the worker path after stage verification", a
 windows("rejects a same-length change to the payload and permits retry", async () => {
   const { run, worker, cleaned } = await setup();
   const changed = Buffer.from(payload);
-  changed[3] ^= 1;
+  changed.writeUInt8(changed.readUInt8(3) ^ 1, 3);
   vi.mocked(workerStagePayload).mockReturnValueOnce(changed);
   expect(
     await run((target) =>
@@ -232,7 +234,7 @@ windows.each(["payload", "whole file", "payload plus close failure"])(
                   : corrupted.subarray(bootOffset, bootOffset + payload.length),
               );
             expected = digest();
-            corrupted[offset] ^= 1;
+            corrupted.writeUInt8(corrupted.readUInt8(offset) ^ 1, offset);
             observed = digest();
             await writeFile(stagedPath, corrupted);
             const verifier = await actual.open(stagedPath, "r");
@@ -281,7 +283,7 @@ windows.each(["EACCES", "EIO", "ENOENT"] as const)("classifies locked worker %s"
         if (code !== "EIO") throw cause;
         const file = await actual.open(...args);
         const stat = file.stat.bind(file);
-        file.stat = vi.fn(stat).mockImplementationOnce(stat).mockRejectedValueOnce(cause);
+        vi.spyOn(file, "stat").mockImplementationOnce(stat).mockRejectedValueOnce(cause);
         return file;
       });
       return stageLooseWorker(target, stage);
@@ -301,7 +303,9 @@ windows("reports locked worker digest drift when its stat is unchanged", async (
   const { run, worker, bytes, cleaned } = await setup();
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   const originalReadWorker = (
-    await vi.importActual<typeof import("../src/binding-sources.ts")>("../src/binding-sources.ts")
+    await vi.importActual<typeof import("../../src/release/binding-sources.ts")>(
+      "../../src/release/binding-sources.ts",
+    )
   ).readWorker;
   let mismatch: unknown;
   const changed = Buffer.from(bytes);

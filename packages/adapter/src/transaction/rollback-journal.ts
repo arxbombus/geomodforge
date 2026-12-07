@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, rename, statfs } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
-import modkit from "../../../package.json" with { type: "json" };
+import modkit from "../../../../package.json" with { type: "json" };
+import { syncJournalDirectory } from "../platform/directory-sync.ts";
+import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+import { stageIntegrityCarrier } from "../staging/stage-integrity-carrier.ts";
+import { stageLooseWorker } from "../staging/stage-loose-worker.ts";
+import { stagePackedArchive } from "../staging/stage-packed-archive.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
@@ -10,10 +15,6 @@ import {
   withStageDirectory,
 } from "./install-transaction.ts";
 import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
-import { sameFileSnapshot } from "./read-only-preflight.ts";
-import { stageIntegrityCarrier } from "./stage-integrity-carrier.ts";
-import { stageLooseWorker } from "./stage-loose-worker.ts";
-import { stagePackedArchive } from "./stage-packed-archive.ts";
 
 type fingerprint = { sizeBytes: number; sha256: string };
 type inventoryEntry = { path: string; canonical: string; snapshot: BigIntStats };
@@ -110,12 +111,8 @@ export async function prepareInstallTransaction(target: checkedTarget) {
         const file = await open(candidate, "r");
         await using(file, async () => {
           operation = "sync directory";
-          try {
-            await file.sync();
-          } catch (error) {
-            if (process.platform !== "win32" || errorCode(error) !== "EPERM") throw error;
-            directorySyncLimitations.push({ path: candidate, code: "EPERM" });
-          }
+          const code = await syncJournalDirectory(file);
+          if (code) directorySyncLimitations.push({ path: candidate, code });
         });
       }
 

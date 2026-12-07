@@ -7,11 +7,11 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
-import { workerEntryPath } from "../src/binding-catalog.ts";
-import { withInstallTarget } from "../src/install-transaction.ts";
-import { prepareInstallTransaction } from "../src/rollback-journal.ts";
-import { locate } from "./fixtures/inspect-integrity.ts";
-import { fixture } from "./fixtures/preflight-image.ts";
+import { workerEntryPath } from "../../src/release/binding-catalog.ts";
+import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
+import { prepareInstallTransaction } from "../../src/transaction/rollback-journal.ts";
+import { locate } from "../integrity/fixtures/inspect-integrity.ts";
+import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
 
 const hooks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -40,28 +40,32 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
-async function setup() {
-  const root = await fs.mkdtemp(join(tmpdir(), "geomodkit-journal-"));
+async function setup(portable = false, padded = false) {
+  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "geomodkit-journal-"));
   roots.push(root);
   const { paths, profile } = await fixture(
     {
       gameRoot: join(root, "game"),
       manifestPath: join(root, "manifest.acf"),
     },
-    { transformWorker: (bytes) => Buffer.concat([bytes, Buffer.alloc(4 * 1024 * 1024, 32)]) },
+    padded
+      ? { transformWorker: (bytes) => Buffer.concat([bytes, Buffer.alloc(4 * 1024 * 1024, 32)]) }
+      : {},
   );
   const inputs = [profile.executable, profile.asar, profile.looseWorker];
   const originals = await Promise.all(
     inputs.map(({ path }) => fs.readFile(join(paths.gameRoot, path))),
   );
   const lockDirectory = join(root, "locks");
-  const prepare = () =>
-    withInstallTarget(paths, prepareInstallTransaction, {
-      profile,
-      lockDirectory,
-      gameState: async () => undefined,
-    });
-  return { root, paths, profile, inputs, originals, lockDirectory, prepare };
+  const prepare = async () =>
+    portable
+      ? prepareInstallTransaction(await checkedFixture(paths, profile))
+      : withInstallTarget(paths, prepareInstallTransaction, {
+          profile,
+          lockDirectory,
+          gameState: async () => undefined,
+        });
+  return { root, paths, profile, inputs, originals, lockDirectory, prepare, padded };
 }
 
 type record = Extract<
@@ -111,54 +115,55 @@ async function verifyPublished(fixture: Awaited<ReturnType<typeof setup>>, journ
   expect(entry).toMatchObject({ unpacked: true, size: worker.length });
   expect(entry).not.toHaveProperty("offset");
   const blockSize = 4 * 1024 * 1024;
+  const blocks: string[] = [];
+  for (let offset = 0; offset < worker.length; offset += blockSize) {
+    blocks.push(hash(worker.subarray(offset, offset + blockSize)));
+  }
+  if (fixture.padded) expect(blocks).toHaveLength(2);
   expect(worker.length % blockSize).toBeGreaterThan(0);
   expect(entry).toMatchObject({
     integrity: {
       algorithm: "SHA256",
       blockSize,
       hash: hash(worker),
-      blocks: [hash(worker.subarray(0, blockSize)), hash(worker.subarray(blockSize))],
+      blocks,
     },
   });
 }
 
-windows(
-  "flushes every owned file before publication and retains earlier transactions",
-  async () => {
-    const data = await setup();
-    const synced = new Set<string>();
-    hooks.open.mockImplementation(async (...args: Parameters<typeof fs.open>) => {
-      const file = await actual.open(...args);
-      if (args[1] === "wx" && String(args[0]).includes(".geomodkit-transaction-")) {
-        const sync = file.sync.bind(file);
-        file.sync = async () => {
-          await sync();
-          synced.add(basename(String(args[0])));
-        };
-      }
-      return file;
-    });
-    hooks.rename.mockImplementation(async (from: string, to: string) => {
-      expect([...synced].sort()).toEqual([
-        "app.asar",
-        "backup-app.asar",
-        "backup-executable.exe",
-        "backup-worker.js",
-        "integrity-carrier.exe",
-        "journal.json.tmp",
-        "simulation-worker.bundle.js",
-      ]);
-      synced.clear();
-      await actual.rename(from, to);
-    });
-    const first = await data.prepare();
-    if (!("record" in first)) throw new Error(JSON.stringify(first));
-    const second = await data.prepare();
-    expect(second).toHaveProperty("record");
-    await verifyPublished(data, first.journalPath);
-    expect(await fs.readdir(data.lockDirectory)).toEqual([]);
-  },
-);
+test("flushes every owned file before publication and retains earlier transactions", async () => {
+  const data = await setup(true, true);
+  const synced = new Set<string>();
+  hooks.open.mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+    const file = await actual.open(...args);
+    if (args[1] === "wx" && String(args[0]).includes(".geomodkit-transaction-")) {
+      const sync = file.sync.bind(file);
+      file.sync = async () => {
+        await sync();
+        synced.add(basename(String(args[0])));
+      };
+    }
+    return file;
+  });
+  hooks.rename.mockImplementation(async (from: string, to: string) => {
+    expect([...synced].sort()).toEqual([
+      "app.asar",
+      "backup-app.asar",
+      "backup-executable.exe",
+      "backup-worker.js",
+      "integrity-carrier.exe",
+      "journal.json.tmp",
+      "simulation-worker.bundle.js",
+    ]);
+    synced.clear();
+    await actual.rename(from, to);
+  });
+  const first = await data.prepare();
+  if (!("record" in first) || !first.journalPath) throw new Error(JSON.stringify(first));
+  const second = await data.prepare();
+  expect(second).toHaveProperty("record");
+  await verifyPublished(data, first.journalPath);
+});
 
 windows(
   "a forced stop leaves readable flushed inventory and a stale lock",
@@ -231,7 +236,7 @@ windows(
   },
 );
 
-windows.each(["flush", "space", "rename", "collision", "drift"])(
+windows.each(["flush", "space", "rename", "collision", "drift"] as const)(
   "refuses before publication on %s",
   async (failure) => {
     const data = await setup();
@@ -490,4 +495,31 @@ windows("preserves a directory close fault before journal publication", async ()
     data.inputs.map(({ path }) => fs.readFile(join(data.paths.gameRoot, path))),
   );
   expect(current.map(hash)).toEqual(data.originals.map(hash));
+});
+
+test("refuses EPERM from directory sync on an unsupported install host", async () => {
+  const data = await setup(true);
+  hooks.open.mockImplementation((path: string, flags: string) => {
+    if (path !== data.paths.gameRoot || flags !== "r") return;
+    return {
+      sync: async () => {
+        throw ioError("EPERM");
+      },
+      close: async () => {},
+    };
+  });
+  vi.stubGlobal("process", Object.create(process, { platform: { value: "darwin" } }));
+  try {
+    await expect(data.prepare()).resolves.toMatchObject({
+      reason: "stage-failed",
+      path: data.paths.gameRoot,
+      operation: "sync directory",
+      detail: "EPERM",
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(
+    (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
+  ).toEqual([]);
 });
