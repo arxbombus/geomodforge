@@ -83,6 +83,23 @@ function steamIdentity(bytes: Buffer) {
   return { appId, buildId };
 }
 
+export async function verifyPinnedManifest(
+  file: FileHandle,
+  size: number,
+  profile: releaseProfile,
+  checkingFingerprint = () => {},
+) {
+  if (size > 1024 * 1024) throw new Error("manifest exceeds size limit");
+  const bytes = await readRange(file, 0, size);
+  const identity = steamIdentity(bytes);
+  checkValue(profile.steam.appId, identity.appId, "Steam app ID");
+  checkValue(profile.steam.buildId, identity.buildId, "Steam build ID");
+  checkingFingerprint();
+  checkValue(profile.steam.manifest.sizeBytes, size, "manifest size");
+  checkValue(profile.steam.manifest.sha256, sha256(bytes), "manifest SHA-256");
+  return identity;
+}
+
 async function fingerprint(
   file: FileHandle,
   size: number,
@@ -148,14 +165,14 @@ export async function classifyWithProfile(
 
   try {
     const manifest = await input(path);
-    if (manifest.size > 1024 * 1024) throw new Error("manifest exceeds size limit");
-    const bytes = await readRange(manifest.file, 0, manifest.size);
-    const { appId, buildId } = steamIdentity(bytes);
-    checkValue(profile.steam.appId, appId, "Steam app ID");
-    checkValue(profile.steam.buildId, buildId, "Steam build ID");
-    mismatch = "fingerprint-mismatch";
-    checkValue(profile.steam.manifest.sizeBytes, manifest.size, "manifest size");
-    checkValue(profile.steam.manifest.sha256, sha256(bytes), "manifest SHA-256");
+    const { appId, buildId } = await verifyPinnedManifest(
+      manifest.file,
+      manifest.size,
+      profile,
+      () => {
+        mismatch = "fingerprint-mismatch";
+      },
+    );
 
     mismatch = "unsupported-identity";
     const executablePath = resolve(inputs.gameRoot, profile.executable.path);

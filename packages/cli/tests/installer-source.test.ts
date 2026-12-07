@@ -167,3 +167,18 @@ test.each([[["status"]], [["--", "--check-only"]]])(
     expect(classify).not.toHaveBeenCalled();
   },
 );
+
+test.each([
+  [{ status: "recovered", archivePath: "recovered-journal.json", hint: "Rerun install." }, 0],
+  [{ status: "already-installed", journalPath: "journal.json", receiptPath: "receipt.json" }, 0],
+  [{ status: "refused", reason: "recovery-failed" }, 1],
+] as const)("reports recovery result %j with exit %i", async (result, code) => {
+  const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
+  publish.mockResolvedValue(result);
+  expect(
+    await runInstaller(["install", "--game-root", "game", "--manifest-path", "manifest.acf"]),
+  ).toBe(code);
+  expect(JSON.parse(stdout.mock.calls[0]?.[0])).toEqual(result);
+  expect(transaction).not.toHaveBeenCalled();
+  expect(classify).not.toHaveBeenCalled();
+});

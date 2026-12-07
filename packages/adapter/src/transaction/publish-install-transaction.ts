@@ -21,6 +21,8 @@ import {
   refusal,
   unlinkOwnedFile,
 } from "./installer-lock.ts";
+import { beforeRecoveryLock, sameIdentity } from "./read-install-transaction.ts";
+import { reconcileInstallTransaction } from "./reconcile-install-transaction.ts";
 import {
   type fingerprint,
   hashFile,
@@ -31,10 +33,6 @@ import {
 class InputChanged extends Error {}
 const roles = ["worker", "asar", "executable"] as const;
 type role = (typeof roles)[number];
-
-function sameIdentity(first: BigIntStats, second: BigIntStats) {
-  return first.dev === second.dev && first.ino === second.ino;
-}
 
 export function publishInstallTransaction(inputs: inputs, options?: options) {
   return withInstallTarget(
@@ -51,6 +49,7 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
         let operation = "verify publish inventory";
         let activeRole: role | undefined;
         let tempIdentity: BigIntStats | undefined;
+        let receiptRefusal: Awaited<ReturnType<typeof inspectGameState>>;
 
         async function using<T>(file: FileHandle, use: () => Promise<T>) {
           const filePath = path;
@@ -269,7 +268,12 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
           await checkDirectories();
           await verify(temp);
           await verifyReceiptAbsent();
+          operation = "verify game state before receipt";
+          path = target.executable;
+          receiptRefusal = await inspectGameState(target.executable);
+          if (receiptRefusal) throw receiptRefusal;
           operation = "publish receipt";
+          path = receiptPath;
           await rename(temporaryPath, receiptPath);
         } catch (error) {
           const boundary = { operation, path };
@@ -285,6 +289,15 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
                 cause,
               });
             }
+          }
+          if (receiptRefusal && error === receiptRefusal) {
+            return {
+              ...receiptRefusal,
+              operation: boundary.operation,
+              journalPath,
+              ...(closeFailures.length ? { closeFailures } : {}),
+              ...(cleanupFailures.length ? { cleanupFailures } : {}),
+            };
           }
           if (error instanceof StageFileError || error instanceof StageDirectoryError) {
             for (const failure of error.failures) {
@@ -333,5 +346,6 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
         };
       }),
     options,
+    { beforeLock: beforeRecoveryLock, underLock: reconcileInstallTransaction },
   );
 }

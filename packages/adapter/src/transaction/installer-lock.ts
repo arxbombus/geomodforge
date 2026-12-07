@@ -40,11 +40,17 @@ async function contention(path: string) {
   return refusal("target-locked", path, "An installer lock already exists.");
 }
 
-export async function unlinkOwnedFile(path: string, identity: BigIntStats | undefined) {
+export class OwnedFileChanged extends Error {}
+
+export async function verifyOwnedFile(path: string, identity: BigIntStats | undefined) {
   const current = await lstat(path, { bigint: true });
   if (!identity || current.dev !== identity.dev || current.ino !== identity.ino) {
-    throw new Error("File identity changed or could not be verified.");
+    throw new OwnedFileChanged("File identity changed or could not be verified.");
   }
+}
+
+export async function unlinkOwnedFile(path: string, identity: BigIntStats | undefined) {
+  await verifyOwnedFile(path, identity);
   await unlink(path);
 }
 

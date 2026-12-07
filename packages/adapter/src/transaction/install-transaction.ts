@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { type FileHandle, lstat, mkdtemp, open, rmdir, stat, statfs } from "node:fs/promises";
+import {
+  type FileHandle,
+  lstat,
+  mkdtemp,
+  open,
+  rmdir,
+  stat,
+  statfs,
+  unlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { selectInstallPlatform } from "../platform/install-platform.ts";
@@ -13,10 +22,12 @@ import { type releaseProfile, supportedRelease } from "../release/release-profil
 import {
   detail,
   errorCode,
+  OwnedFileChanged,
   pathKey,
   realpath,
   refusal,
   unlinkOwnedFile,
+  verifyOwnedFile,
   withInstallerLock,
 } from "./installer-lock.ts";
 
@@ -40,6 +51,20 @@ export type checkedTarget = inputs & {
   preflight: Extract<PreflightResult, { status: "clean" }>;
 };
 
+export type lockedContext = inputs & {
+  profile: releaseProfile;
+  rootSnapshot: BigIntStats;
+  manifestSnapshot: BigIntStats | undefined;
+  manifestResolutionFailure?: { path: string; cause: unknown };
+  requestedPaths: inputs;
+  inspectGameState: NonNullable<options["gameState"]>;
+  freeBytes: NonNullable<options["freeBytes"]>;
+};
+type recoveryRoute<T> = {
+  beforeLock: (context: lockedContext) => Promise<boolean | ReturnType<typeof refusal>>;
+  underLock: (context: lockedContext) => Promise<T | undefined>;
+};
+
 function inside(base: string, target: string) {
   const portion = relative(pathKey(base), pathKey(target));
   return (
@@ -52,24 +77,32 @@ async function freeBytes(path: string) {
   return space.bavail * space.bsize;
 }
 
-export async function withInstallTarget<T>(
+function unresolvedInput(path: string, error: unknown) {
+  const code = errorCode(error);
+  return refusal(
+    code === "ENOENT" || code === "ENOTDIR" ? "missing-input" : "unreadable-input",
+    path,
+    detail(error),
+  );
+}
+
+export async function withInstallTarget<T, R = never>(
   inputs: inputs,
   useTarget: (
     target: checkedTarget,
     inspectGameState: NonNullable<options["gameState"]>,
   ) => Promise<T>,
   options: options = {},
+  recovery?: recoveryRoute<R>,
 ) {
   const platform = selectInstallPlatform();
   if (!platform) {
     return refusal("unsupported-platform", inputs.gameRoot, "The installer requires Windows.");
   }
   const profile = options.profile ?? supportedRelease;
-  let inputPath = resolve(inputs.gameRoot);
+  const inputPath = resolve(inputs.gameRoot);
   let gameRoot: string;
-  let manifestPath: string;
   let identity: BigIntStats;
-  let manifestIdentity: BigIntStats;
   try {
     gameRoot = await realpath(inputPath);
     identity = await stat(gameRoot, { bigint: true });
@@ -88,20 +121,44 @@ export async function withInstallTarget<T>(
         "Expected a disposable target under an allowed base.",
       );
     }
-    inputPath = resolve(inputs.manifestPath);
-    manifestPath = await realpath(inputPath);
-    manifestIdentity = await stat(manifestPath, { bigint: true });
   } catch (error) {
-    const code = errorCode(error);
-    return refusal(
-      code === "ENOENT" || code === "ENOTDIR" ? "missing-input" : "unreadable-input",
-      inputPath,
-      detail(error),
-    );
+    return unresolvedInput(inputPath, error);
+  }
+  const requestedManifest = resolve(inputs.manifestPath);
+  let manifestPath = requestedManifest;
+  let manifestIdentity: BigIntStats | undefined;
+  let manifestResolutionFailure: lockedContext["manifestResolutionFailure"];
+  try {
+    manifestPath = await realpath(requestedManifest);
+    manifestIdentity = await stat(manifestPath, { bigint: true });
+  } catch (cause) {
+    if (!recovery) return unresolvedInput(requestedManifest, cause);
+    manifestResolutionFailure = { path: requestedManifest, cause };
   }
   const canonical = { gameRoot, manifestPath };
-  const eligibility = await classifyWithProfile(canonical, profile);
-  if (eligibility.status === "refused") return eligibility;
+  const query = options.gameState ?? platform.inspectGameState;
+  const context = {
+    ...canonical,
+    profile,
+    rootSnapshot: identity,
+    manifestSnapshot: manifestIdentity,
+    ...(manifestResolutionFailure ? { manifestResolutionFailure } : {}),
+    requestedPaths: {
+      gameRoot: resolve(inputs.gameRoot),
+      manifestPath: resolve(inputs.manifestPath),
+    },
+    inspectGameState: query,
+    freeBytes: options.freeBytes ?? freeBytes,
+  };
+  const hasEvidence = await recovery?.beforeLock(context);
+  if (typeof hasEvidence === "object") return hasEvidence;
+  if (!manifestIdentity)
+    return unresolvedInput(requestedManifest, manifestResolutionFailure?.cause);
+  const initialManifest = manifestIdentity;
+  if (!hasEvidence) {
+    const eligibility = await classifyWithProfile(canonical, profile);
+    if (eligibility.status === "refused") return eligibility;
+  }
 
   async function recheckInputs() {
     let path = inputs.gameRoot;
@@ -120,8 +177,8 @@ export async function withInstallTarget<T>(
       const entry = await stat(manifest, { bigint: true });
       if (
         pathKey(manifest) !== pathKey(manifestPath) ||
-        entry.dev !== manifestIdentity.dev ||
-        entry.ino !== manifestIdentity.ino
+        entry.dev !== initialManifest.dev ||
+        entry.ino !== initialManifest.ino
       ) {
         throw new Error("Manifest path changed.");
       }
@@ -169,10 +226,11 @@ export async function withInstallTarget<T>(
     }
   }
 
-  const query = options.gameState ?? platform.inspectGameState;
   return withInstallerLock(
     gameRoot,
     async () => {
+      const reconciled = await recovery?.underLock(context);
+      if (reconciled !== undefined) return reconciled;
       const first = await checkPaths();
       if ("status" in first) return first;
       const state = await query(first.executable.file);
@@ -295,7 +353,9 @@ export async function withInstallTarget<T>(
 export type stageDirectory = {
   path: string;
   openStageFile: (name: string) => Promise<FileHandle>;
-  openVerifiedStageFile: (name: string) => Promise<{ handle: FileHandle; identity: BigIntStats }>;
+  openVerifiedStageFile: (
+    name: string,
+  ) => Promise<{ handle: FileHandle; identity: BigIntStats; markConsumed: () => void }>;
   verifyDirectory: () => Promise<void>;
 };
 
@@ -321,11 +381,36 @@ export class StageDirectoryError extends Error {
       ...refusal(this.reason, this.path, this.message),
       operation: this.operation,
       cause: this.cause,
+      ...(this.failures.length ? { failures: this.failures } : {}),
     };
   }
 }
 
-export type fileDiagnostic = { operation: string; path: string; cause: unknown };
+export type fileDiagnostic = {
+  operation: string;
+  path: string;
+  cause: unknown;
+  reason?: "input-changed" | "stage-failed";
+};
+
+function cleanupDiagnostic(operation: string, path: string, cause: unknown): fileDiagnostic {
+  if (cause instanceof StageDirectoryError) {
+    return {
+      operation: cause.operation,
+      path: cause.path,
+      cause: cause.cause,
+      reason: cause.reason,
+    };
+  }
+  return {
+    operation,
+    path,
+    cause,
+    ...(cause instanceof OwnedFileChanged || isRequiredPathDrift(cause)
+      ? { reason: "input-changed" as const }
+      : {}),
+  };
+}
 
 export class StageFileError extends Error {
   readonly path: string;
@@ -349,9 +434,9 @@ export class StageFileError extends Error {
 }
 
 export async function withStageDirectory<T>(
-  target: checkedTarget,
+  target: Pick<checkedTarget, "gameRoot" | "rootSnapshot">,
   useStage: (stage: stageDirectory, retain: () => void) => Promise<T>,
-  kind: "stage" | "transaction" = "stage",
+  kind: "stage" | "transaction" | "recovery" = "stage",
 ) {
   let path = target.gameRoot;
   let operation = "create stage directory";
@@ -360,30 +445,38 @@ export async function withStageDirectory<T>(
   const files = new Set<OwnedFile>();
   let retained = false;
   const pending: Promise<unknown>[] = [];
-  const cleanupErrors: string[] = [];
+  const cleanupErrors: fileDiagnostic[] = [];
   let outcome:
     | T
-    | (ReturnType<typeof refusal<"stage-failed" | "input-changed">> & { operation: string });
+    | (ReturnType<typeof refusal<"stage-failed" | "input-changed">> & {
+        operation: string;
+        cause: unknown;
+        failures?: fileDiagnostic[];
+      });
+
+  async function checkRoot() {
+    const root = await lstat(target.gameRoot, { bigint: true });
+    if (
+      !root.isDirectory() ||
+      root.dev !== target.rootSnapshot.dev ||
+      root.ino !== target.rootSnapshot.ino ||
+      pathKey(await realpath(target.gameRoot)) !== pathKey(target.gameRoot)
+    ) {
+      throw new StageDirectoryError(target.gameRoot, "Game root identity changed.", true);
+    }
+  }
 
   async function checkDirectory() {
     let candidate = target.gameRoot;
     try {
-      const root = await lstat(target.gameRoot, { bigint: true });
-      if (
-        !root.isDirectory() ||
-        root.dev !== target.rootSnapshot.dev ||
-        root.ino !== target.rootSnapshot.ino ||
-        pathKey(await realpath(target.gameRoot)) !== pathKey(target.gameRoot)
-      ) {
-        throw new StageDirectoryError(candidate, "Game root identity changed.", true);
-      }
+      await checkRoot();
       candidate = path;
       const current = await lstat(path, { bigint: true });
       if (
         !current.isDirectory() ||
         pathKey(dirname(path)) !== pathKey(target.gameRoot) ||
         pathKey(await realpath(path)) !== pathKey(path) ||
-        current.dev !== target.asarSnapshot.dev ||
+        current.dev !== target.rootSnapshot.dev ||
         (identity && (current.dev !== identity.dev || current.ino !== identity.ino))
       ) {
         throw new StageDirectoryError(
@@ -405,19 +498,30 @@ export async function withStageDirectory<T>(
     failures?: fileDiagnostic[],
   ) {
     function report(operation: string, cause: unknown) {
-      if (failures) failures.push({ operation, path: file.path, cause });
-      else cleanupErrors.push(`${operation} ${file.path}: ${detail(cause)}`);
+      (failures ?? cleanupErrors).push(
+        kind === "recovery"
+          ? cleanupDiagnostic(operation, file.path, cause)
+          : { operation, path: file.path, cause },
+      );
     }
     try {
       await file.handle.close();
     } catch (error) {
       report("close", error);
     }
+    let operation = "unlink";
     try {
       if (requireDirectory) await checkDirectory();
-      await unlinkOwnedFile(file.path, file.identity);
+      if (kind === "recovery") {
+        operation = "verify owned file";
+        await verifyOwnedFile(file.path, file.identity);
+        operation = "unlink";
+        await unlink(file.path);
+      } else {
+        await unlinkOwnedFile(file.path, file.identity);
+      }
     } catch (error) {
-      report("unlink", error);
+      report(operation, error);
     }
   }
 
@@ -449,32 +553,45 @@ export async function withStageDirectory<T>(
         }
         await checkDirectory();
         files.add(entry);
-        return { handle, identity: entry.identity };
+        return {
+          handle,
+          identity: entry.identity,
+          markConsumed: () => {
+            files.delete(entry);
+          },
+        };
       } catch (error) {
+        if (!retained && kind !== "recovery") {
+          await removeFile(entry, false);
+          throw new StageFileError(artifact, error);
+        }
         // Without directory-relative open, a redirect can briefly receive a zero-byte
         // file. Keep the handle from the writer and remove the file by its identity.
-        if (retained) {
-          const failures: fileDiagnostic[] = [];
-          await removeFile(entry, true, failures);
-          if (error instanceof StageDirectoryError) {
-            error.failures.push(...failures);
-            throw error;
-          }
-          const pathChanged = entry.identity !== undefined && isRequiredPathDrift(error);
-          throw new StageFileError(
-            artifact,
-            error,
-            operation,
-            failures,
-            identityChanged || pathChanged ? "input-changed" : "stage-failed",
-          );
+        const failures: fileDiagnostic[] = [];
+        await removeFile(entry, true, failures);
+        if (error instanceof StageDirectoryError) {
+          error.failures.push(...failures);
+          throw error;
         }
-        await removeFile(entry, false);
-        throw error;
+        const pathChanged =
+          (kind === "recovery" || entry.identity !== undefined) && isRequiredPathDrift(error);
+        throw new StageFileError(
+          artifact,
+          error,
+          operation,
+          failures,
+          identityChanged || pathChanged ? "input-changed" : "stage-failed",
+        );
       }
     } catch (error) {
       if (error instanceof StageDirectoryError || error instanceof StageFileError) throw error;
-      throw new StageFileError(artifact, error);
+      throw new StageFileError(
+        artifact,
+        error,
+        operation,
+        [],
+        kind === "recovery" && isRequiredPathDrift(error) ? "input-changed" : "stage-failed",
+      );
     }
   }
 
@@ -485,7 +602,14 @@ export async function withStageDirectory<T>(
   }
 
   try {
-    path = await mkdtemp(join(target.gameRoot, `.geomodkit-${kind}-`));
+    if (kind === "recovery") {
+      operation = "verify recovery scratch parent";
+      await checkRoot();
+      operation = "create stage directory";
+    }
+    path = await mkdtemp(
+      join(target.gameRoot, `.geomodkit-${kind === "recovery" ? "stage" : kind}-`),
+    );
     operation = "verify stage directory";
     identity = await checkDirectory();
     operation = "use stage directory";
@@ -510,12 +634,17 @@ export async function withStageDirectory<T>(
         ? error.toRefusal()
         : {
             ...refusal(
-              "stage-failed",
+              error instanceof StageFileError
+                ? error.reason
+                : kind === "recovery" && isRequiredPathDrift(error)
+                  ? "input-changed"
+                  : "stage-failed",
               error instanceof StageFileError ? error.path : path,
               detail(error),
             ),
-            operation: error instanceof StageFileError ? "create stage file" : operation,
+            operation: error instanceof StageFileError ? error.operation : operation,
             cause: error instanceof StageFileError ? error.cause : error,
+            ...(error instanceof StageFileError ? { failures: error.failures } : {}),
           };
   }
   // Promise.all may reject while another exclusive create is still in flight.
@@ -527,14 +656,25 @@ export async function withStageDirectory<T>(
       await checkDirectory();
       await rmdir(path);
     } catch (error) {
-      cleanupErrors.push(`rmdir ${path}: ${detail(error)}`);
+      cleanupErrors.push(
+        kind === "recovery"
+          ? cleanupDiagnostic("rmdir", path, error)
+          : { operation: "rmdir", path, cause: error },
+      );
     }
   }
   if (cleanupErrors.length) {
     return {
-      ...refusal("stage-cleanup-failed", path, cleanupErrors.join("\n")),
+      ...refusal(
+        "stage-cleanup-failed",
+        path,
+        cleanupErrors
+          .map(({ operation, path, cause }) => `${operation} ${path}: ${detail(cause)}`)
+          .join("\n"),
+      ),
       operation: "clean stage directory",
       outcome,
+      cleanupFailures: cleanupErrors,
     };
   }
   return outcome;
