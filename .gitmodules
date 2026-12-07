@@ -1,0 +1,20 @@
+[submodule "references/caplab-studio-ts"]
+	path = references/caplab-studio-ts
+	url = https://github.com/arxbombus/caplab-studio-ts.git
+	shallow = true
+[submodule "references/moonlight"]
+	path = references/moonlight
+	url = https://github.com/moonlight-mod/moonlight.git
+	shallow = true
+[submodule "references/wxt"]
+	path = references/wxt
+	url = https://github.com/wxt-dev/wxt.git
+	shallow = true
+[submodule "references/spicetify-cli"]
+	path = references/spicetify-cli
+	url = https://github.com/spicetify/cli.git
+	shallow = true
+[submodule "references/kysely-codegen"]
+	path = references/kysely-codegen
+	url = https://github.com/RobinBlomberg/kysely-codegen.git
+	shallow = true

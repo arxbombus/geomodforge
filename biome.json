@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!!**/.cache", "!!**/coverage"],
+    "includes": ["**", "!!**/dist", "!!**/.cache", "!!**/coverage", "!!references"],
     "ignoreUnknown": true
   },
   "formatter": {
