@@ -26,6 +26,7 @@ vi.mock("../../adapter/src/release/read-only-preflight.ts", async (original) => 
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -41,6 +42,7 @@ test("source entry point reports help, refusal and usage on the pinned runtime",
   const root = await sandbox();
   const env = {
     ...process.env,
+    HOME: root,
     TEMP: root,
     TMP: root,
     APPDATA: root,
@@ -49,17 +51,23 @@ test("source entry point reports help, refusal and usage on the pinned runtime",
   };
   expect(process.version).toBe("v24.23.0");
   const flags = ["--game-root", join(root, "game"), "--manifest-path", join(root, "manifest.acf")];
+  const mac = process.platform === "darwin" && process.arch === "arm64";
   for (const [args, code, output] of [
     [["--help"], 0, "install"],
     [["status", ...flags], 1, "missing-input"],
     [
       ["install", ...flags],
       1,
-      process.platform === "win32" ? "missing-input" : "unsupported-platform",
+      process.platform === "win32" || mac ? "missing-input" : "unsupported-platform",
     ],
     [["install", ...flags, "--check-only=false"], 2, "check-only"],
     [["install", ...flags, "--check-only=garbage"], 2, "check-only"],
-    [["status"], 2, "usage"],
+    [["status", "--game-root", "game"], 2, "usage"],
+    [["status", "--game-root", ""], 2, "usage"],
+    [["install", "--game-root"], 2, "usage"],
+    [["install", "--manifest-path="], 2, "usage"],
+    [["install", "--game-root=", "--manifest-path="], 2, "usage"],
+    [["install", "--game-root", "game", "--manifest-path", ""], 2, "usage"],
   ] as const) {
     const child = spawnSync(process.execPath, ["scripts/installer.ts", ...args], {
       env,
@@ -84,6 +92,7 @@ async function inventory(path: string): Promise<unknown> {
 test.each([false, true])(
   "status preserves the image and active lock with edited archive %s",
   async (editedAsar) => {
+    vi.stubGlobal("process", Object.create(process, { platform: { value: "win32" } }));
     const root = await sandbox();
     const { paths, profile } = await fixture(
       { gameRoot: join(root, "game"), manifestPath: join(root, "manifest.acf") },

@@ -13,12 +13,15 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { selectInstallPlatform } from "../platform/install-platform.ts";
+import { appManagementRefusal } from "../platform/macos/app-management.ts";
+import { bundleSpace } from "../platform/macos/bundle-space.ts";
+import type { role } from "../release/install-roles.ts";
 import {
   classifyWithProfile,
   type PreflightResult,
   sameFileSnapshot,
 } from "../release/read-only-preflight.ts";
-import { type releaseProfile, supportedRelease } from "../release/release-profile.ts";
+import type { releaseProfile } from "../release/release-profile.ts";
 import {
   detail,
   errorCode,
@@ -35,7 +38,7 @@ export type inputs = { gameRoot: string; manifestPath: string };
 export type options = {
   profile?: releaseProfile;
   lockDirectory?: string;
-  gameState?: NonNullable<ReturnType<typeof selectInstallPlatform>>["inspectGameState"];
+  gameState?: typeof import("../platform/windows/game-state.ts").inspectGameState;
   freeBytes?: (path: string) => Promise<bigint>;
   probeName?: () => string;
 };
@@ -45,6 +48,7 @@ export type checkedTarget = inputs & {
   executableSnapshot: BigIntStats;
   asarSnapshot: BigIntStats;
   workerSnapshot: BigIntStats;
+  roleSnapshots?: Map<role, BigIntStats>;
   executable: string;
   asar: string;
   worker: string;
@@ -86,6 +90,69 @@ function unresolvedInput(path: string, error: unknown) {
   );
 }
 
+async function resolveGameRoot(
+  inputs: inputs,
+  platform: NonNullable<ReturnType<typeof selectInstallPlatform>>,
+  profile: releaseProfile,
+) {
+  const inputPath = resolve(inputs.gameRoot);
+  let gameRoot: string;
+  let identity: BigIntStats;
+  let live = false;
+  try {
+    gameRoot = await realpath(inputPath);
+    identity = await stat(gameRoot, { bigint: true });
+    if (profile.bundle && gameRoot !== inputPath) {
+      return refusal("invalid-target-path", gameRoot, "Redirected game root.");
+    }
+    if (!identity.isDirectory()) return refusal("missing-input", gameRoot, "Expected a directory.");
+    const temp = await realpath(tmpdir());
+    const configured = process.env.GEOMODKIT_SPECIMEN_ROOT;
+    const specimen = configured ? await realpath(configured) : undefined;
+    const inSpecimen = specimen !== undefined && inside(specimen, gameRoot);
+    const master =
+      inSpecimen &&
+      relative(pathKey(specimen), pathKey(gameRoot)).split(sep)[0]?.startsWith("master-");
+    if (!master && !inSpecimen && !inside(temp, gameRoot) && "discoverSteamTarget" in platform) {
+      const found = await platform.discoverSteamTarget();
+      live = found.gameRoot === inputs.gameRoot && found.manifestPath === inputs.manifestPath;
+    }
+    if (master || (!live && !inSpecimen && !inside(temp, gameRoot))) {
+      return refusal(
+        "target-out-of-scope",
+        gameRoot,
+        "Expected a disposable target under an allowed base.",
+      );
+    }
+  } catch (error) {
+    return unresolvedInput(inputPath, error);
+  }
+  return { gameRoot, identity, live };
+}
+
+export async function classifyInstallTarget(
+  inputs: inputs,
+  platform: NonNullable<ReturnType<typeof selectInstallPlatform>>,
+) {
+  const scoped = await resolveGameRoot(inputs, platform, platform.profile);
+  if ("status" in scoped) return scoped;
+  return classifyWithProfile(inputs, platform.profile);
+}
+
+async function probeDirectory(path: string) {
+  const probe = await open(path, "wx");
+  let identity: BigIntStats | undefined;
+  try {
+    identity = await probe.stat({ bigint: true });
+  } finally {
+    try {
+      await probe.close();
+    } finally {
+      await unlinkOwnedFile(path, identity);
+    }
+  }
+}
+
 export async function withInstallTarget<T, R = never>(
   inputs: inputs,
   useTarget: (
@@ -97,39 +164,25 @@ export async function withInstallTarget<T, R = never>(
 ) {
   const platform = selectInstallPlatform();
   if (!platform) {
-    return refusal("unsupported-platform", inputs.gameRoot, "The installer requires Windows.");
+    return refusal(
+      "unsupported-platform",
+      inputs.gameRoot,
+      "The installer requires Windows or Apple Silicon macOS.",
+    );
   }
-  const profile = options.profile ?? supportedRelease;
-  const inputPath = resolve(inputs.gameRoot);
-  let gameRoot: string;
-  let identity: BigIntStats;
-  try {
-    gameRoot = await realpath(inputPath);
-    identity = await stat(gameRoot, { bigint: true });
-    if (!identity.isDirectory()) return refusal("missing-input", gameRoot, "Expected a directory.");
-    const temp = await realpath(tmpdir());
-    const configured = process.env.GEOMODKIT_SPECIMEN_ROOT;
-    const specimen = configured ? await realpath(configured) : undefined;
-    const inSpecimen = specimen !== undefined && inside(specimen, gameRoot);
-    const master =
-      inSpecimen &&
-      relative(pathKey(specimen), pathKey(gameRoot)).split(sep)[0]?.startsWith("master-");
-    if (master || (!inSpecimen && !inside(temp, gameRoot))) {
-      return refusal(
-        "target-out-of-scope",
-        gameRoot,
-        "Expected a disposable target under an allowed base.",
-      );
-    }
-  } catch (error) {
-    return unresolvedInput(inputPath, error);
-  }
+  const profile: releaseProfile = options.profile ?? platform.profile;
+  const scoped = await resolveGameRoot(inputs, platform, profile);
+  if ("status" in scoped) return scoped;
+  const { gameRoot, identity, live } = scoped;
   const requestedManifest = resolve(inputs.manifestPath);
   let manifestPath = requestedManifest;
   let manifestIdentity: BigIntStats | undefined;
   let manifestResolutionFailure: lockedContext["manifestResolutionFailure"];
   try {
     manifestPath = await realpath(requestedManifest);
+    if (profile.bundle && manifestPath !== requestedManifest) {
+      return refusal("invalid-target-path", requestedManifest, "Redirected Steam manifest.");
+    }
     manifestIdentity = await stat(manifestPath, { bigint: true });
   } catch (cause) {
     if (!recovery) return unresolvedInput(requestedManifest, cause);
@@ -178,7 +231,8 @@ export async function withInstallTarget<T, R = never>(
       if (
         pathKey(manifest) !== pathKey(manifestPath) ||
         entry.dev !== initialManifest.dev ||
-        entry.ino !== initialManifest.ino
+        entry.ino !== initialManifest.ino ||
+        (profile.bundle && !sameFileSnapshot(initialManifest, entry))
       ) {
         throw new Error("Manifest path changed.");
       }
@@ -212,11 +266,19 @@ export async function withInstallTarget<T, R = never>(
       async function targetFile(relativePath: string) {
         const candidate = join(gameRoot, relativePath);
         const file = await checkedPath(candidate, false);
+        if (profile.bundle && file !== candidate) throw new Error("Redirected bundle member.");
         const parent = await checkedPath(dirname(candidate), true);
         const resolvedParent = await checkedPath(dirname(file), true);
         return { file, parents: [parent, resolvedParent] };
       }
+      const extra = profile.bundle
+        ? ([
+            ["plist", await targetFile(profile.bundle.plist.path)],
+            ["seal", await targetFile(profile.bundle.seal.path)],
+          ] as const)
+        : [];
       return {
+        extra,
         executable: await targetFile(profile.executable.path),
         asar: await targetFile(profile.asar.path),
         worker: await targetFile(profile.looseWorker.path),
@@ -224,6 +286,27 @@ export async function withInstallTarget<T, R = never>(
     } catch (error) {
       return refusal("invalid-target-path", path, detail(error));
     }
+  }
+
+  async function probeParent(parent: string) {
+    const path = join(parent, options.probeName?.() ?? `.geomodkit-${randomUUID()}`);
+    try {
+      await probeDirectory(path);
+    } catch (error) {
+      return (
+        (live && profile.bundle ? appManagementRefusal(path, error) : undefined) ??
+        refusal("target-not-writable", path, detail(error))
+      );
+    }
+  }
+
+  if (profile.bundle && !hasEvidence && live) {
+    const checked = await checkPaths();
+    if ("status" in checked) return checked;
+    const state = await query(checked.executable.file);
+    if (state) return state;
+    const blocked = await probeParent(dirname(checked.executable.file));
+    if (blocked) return blocked;
   }
 
   return withInstallerLock(
@@ -245,6 +328,7 @@ export async function withInstallTarget<T, R = never>(
         [join(gameRoot, profile.executable.path), first.executable.file],
         [join(gameRoot, profile.asar.path), first.asar.file],
         [join(gameRoot, profile.looseWorker.path), first.worker.file],
+        ...first.extra.map(([, entry]) => [entry.file, entry.file] as const),
       ] as const;
       async function recheckVerifiedFiles() {
         for (const [path, expectedPath] of targets) {
@@ -264,12 +348,16 @@ export async function withInstallTarget<T, R = never>(
         }
       }
 
-      const required =
-        2n *
-        (BigInt(profile.executable.sizeBytes) +
-          BigInt(profile.asar.sizeBytes) +
-          BigInt(profile.looseWorker.sizeBytes));
       try {
+        const required =
+          2n *
+            (BigInt(profile.executable.sizeBytes) +
+              BigInt(profile.asar.sizeBytes) +
+              BigInt(profile.looseWorker.sizeBytes)) +
+          (profile.bundle
+            ? (await bundleSpace(join(gameRoot, profile.bundle.path))) +
+              2n * BigInt(profile.bundle.plist.sizeBytes + profile.bundle.seal.sizeBytes)
+            : 0n);
         const available = await (options.freeBytes ?? freeBytes)(gameRoot);
         if (available < required) {
           return {
@@ -293,28 +381,27 @@ export async function withInstallTarget<T, R = never>(
       let path = gameRoot;
       try {
         const parents = new Map<string, string>();
-        for (const key of ["executable", "asar", "worker"] as const) {
-          const entry = checked[key];
-          if (pathKey(first[key].file) !== pathKey(entry.file)) {
+        const probeEntries = [
+          [first.executable, checked.executable],
+          [first.asar, checked.asar],
+          [first.worker, checked.worker],
+          ...checked.extra.map(
+            ([role, entry]) =>
+              [first.extra.find(([previous]) => previous === role)?.[1], entry] as const,
+          ),
+        ] as const;
+        for (const [previous, entry] of probeEntries) {
+          if (!previous || pathKey(previous.file) !== pathKey(entry.file)) {
             return refusal("input-changed", entry.file, "Target file path changed.");
           }
           path = entry.file;
-          await (await open(path, "r+")).close();
+          // macOS protects executable vnodes after launch. Publication uses directory renames.
+          if (!profile.bundle) await (await open(path, "r+")).close();
           for (const parent of entry.parents) parents.set(pathKey(parent), parent);
         }
         for (const parent of parents.values()) {
-          path = join(parent, options.probeName?.() ?? `.geomodkit-${randomUUID()}`);
-          const probe = await open(path, "wx");
-          let probeIdentity: BigIntStats | undefined;
-          try {
-            probeIdentity = await probe.stat({ bigint: true });
-          } finally {
-            try {
-              await probe.close();
-            } finally {
-              await unlinkOwnedFile(path, probeIdentity);
-            }
-          }
+          const blocked = await probeParent(parent);
+          if (blocked) return blocked;
         }
       } catch (error) {
         return refusal("target-not-writable", path, detail(error));
@@ -330,6 +417,12 @@ export async function withInstallTarget<T, R = never>(
       if (!asarSnapshot || !workerSnapshot || !executableSnapshot) {
         return refusal("input-changed", gameRoot, "Locked snapshots are unavailable.");
       }
+      const roleSnapshots = new Map<role, BigIntStats>();
+      for (const [role, entry] of checked.extra) {
+        const snapshot = snapshots.get(entry.file);
+        if (!snapshot) return refusal("input-changed", entry.file, "Missing bundle snapshot.");
+        roleSnapshots.set(role, snapshot);
+      }
       return useTarget(
         {
           profile,
@@ -337,6 +430,7 @@ export async function withInstallTarget<T, R = never>(
           executableSnapshot,
           asarSnapshot,
           workerSnapshot,
+          roleSnapshots,
           ...canonical,
           executable: checked.executable.file,
           asar: checked.asar.file,
@@ -355,6 +449,7 @@ export type stageDirectory = {
   openStageFile: (name: string) => Promise<FileHandle>;
   openVerifiedStageFile: (
     name: string,
+    beforeOpen?: () => Promise<void>,
   ) => Promise<{ handle: FileHandle; identity: BigIntStats; markConsumed: () => void }>;
   verifyDirectory: () => Promise<void>;
 };
@@ -525,7 +620,7 @@ export async function withStageDirectory<T>(
     }
   }
 
-  async function createFile(name: string) {
+  async function createFile(name: string, beforeOpen?: () => Promise<void>) {
     if (basename(name) !== name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name)) {
       throw new StageFileError(path, new Error("Expected a stage file basename."));
     }
@@ -533,6 +628,7 @@ export async function withStageDirectory<T>(
     let operation = "create stage file";
     try {
       await checkDirectory();
+      if (beforeOpen) await beforeOpen();
       const handle = await open(artifact, "wx");
       const entry: OwnedFile = { path: artifact, handle };
       let identityChanged = false;
@@ -595,8 +691,8 @@ export async function withStageDirectory<T>(
     }
   }
 
-  function openVerifiedStageFile(name: string) {
-    const request = createFile(name);
+  function openVerifiedStageFile(name: string, beforeOpen?: () => Promise<void>) {
+    const request = createFile(name, beforeOpen);
     pending.push(request);
     return request;
   }

@@ -680,6 +680,9 @@ test.each([
     events.push("receipt");
   });
 
+  hooks.lstat.mockImplementation((path: string) => {
+    if (path === transaction && !committed) events.push("verify transaction directory");
+  });
   hooks.open.mockImplementation(async (path: string, flags: string) => {
     const file = await actual.open(path, flags);
     if (path === join(transaction, "journal.json") && flags === "r") {
@@ -694,6 +697,7 @@ test.each([
       }) as typeof file.read;
     }
     if (path === join(transaction, "receipt.json.tmp") && flags === "wx") {
+      expect(events.at(-1)).toBe("sample");
       if (
         directoryCode ||
         [

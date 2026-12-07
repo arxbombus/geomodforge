@@ -7,8 +7,8 @@ type fileFingerprint = {
 export type releaseProfile = {
   adapter: { id: string; version: number };
   gameVersion: string;
-  platform: "win32";
-  arch: "x64";
+  platform: "win32" | "darwin";
+  arch: "x64" | "arm64";
   steam: {
     appId: string;
     buildId: string;
@@ -17,6 +17,12 @@ export type releaseProfile = {
   executable: fileFingerprint & { peMachine: number };
   asar: fileFingerprint & { headerJsonSha256: string };
   looseWorker: fileFingerprint;
+  bundle?: {
+    path: string;
+    plist: fileFingerprint;
+    seal: fileFingerprint;
+    installDirectory: string;
+  };
   archiveIntegrity: {
     resourceType: string;
     resourceName: string;

@@ -30,7 +30,7 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
     !range ||
     range.source.kind !== "loose" ||
     range.source.path !== looseWorkerPath ||
-    profile.looseWorker.path !== looseWorkerPath
+    (!profile.bundle && profile.looseWorker.path !== looseWorkerPath)
   ) {
     return {
       ...refusal("binding-cardinality", worker, "Expected one loose worker boot binding."),

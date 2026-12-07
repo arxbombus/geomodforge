@@ -1,6 +1,8 @@
 import { open, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { syncJournalDirectory } from "../platform/directory-sync.ts";
+import { appManagementHint } from "../platform/macos/app-management.ts";
+import { checkCodeSignature } from "../platform/macos/code-signature.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import {
   type fileDiagnostic,
@@ -123,6 +125,7 @@ export async function replaceWithVerifiedOriginals(
               }
             });
             evidence.at(path, "sync recovery scratch");
+            if (member.old.mode !== undefined) await handle.chmod(member.old.mode);
             await handle.sync();
             evidence.at(path, "inspect recovery scratch");
             const snapshot = await handle.stat({ bigint: true });
@@ -261,6 +264,11 @@ export async function reconcileInstallTransaction(context: lockedContext) {
     if ("status" in result) return result;
     const archivePath = join(directory, "recovered-journal.json");
     await result.verifyOriginals();
+    if (context.profile.bundle) {
+      const bundle = join(context.gameRoot, context.profile.bundle.path);
+      evidence.at(bundle, "verify restored bundle signature");
+      await checkCodeSignature(bundle);
+    }
     await verifyTransactionState();
     const state = await result.sample("verify game state before archiving journal");
     if (state) return state;
@@ -276,7 +284,9 @@ export async function reconcileInstallTransaction(context: lockedContext) {
     return {
       status: "recovered" as const,
       archivePath,
-      hint: "Rerun install to install from the recovered originals.",
+      hint:
+        "Rerun install to install from the recovered originals." +
+        (context.profile.bundle ? ` ${appManagementHint}` : ""),
       directorySyncLimitations: result.directorySyncLimitations,
       warnings: [...warnings, ...evidence.closeFailures],
     };

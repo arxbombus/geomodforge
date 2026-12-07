@@ -4,6 +4,8 @@ import { type FileHandle, lstat, open, rename, statfs } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import modkit from "../../../../package.json" with { type: "json" };
 import { syncJournalDirectory } from "../platform/directory-sync.ts";
+import { stageSignedBundle } from "../platform/macos/stage-signed-bundle.ts";
+import { artifactNames, installRoles, type role, rolePin } from "../release/install-roles.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import { stageIntegrityCarrier } from "../staging/stage-integrity-carrier.ts";
 import { stageLooseWorker } from "../staging/stage-loose-worker.ts";
@@ -17,13 +19,12 @@ import {
 } from "./install-transaction.ts";
 import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
 
-export type fingerprint = { sizeBytes: number; sha256: string };
+export type fingerprint = { sizeBytes: number; sha256: string; mode?: number };
 export type inventoryEntry = { path: string; canonical: string; snapshot: BigIntStats };
 class InputChanged extends Error {}
 
 const chunkSize = 1024 * 1024;
 
-type role = "worker" | "asar" | "executable";
 type member = {
   original: inventoryEntry;
   staged: inventoryEntry;
@@ -207,6 +208,7 @@ function prepareJournal(target: checkedTarget) {
           if (!matches) throw new InputChanged("Original bytes differ from the release profile.");
           path = backupPath;
           operation = "sync backup";
+          if (expected.mode !== undefined) await output.chmod(expected.mode);
           await output.sync();
           operation = "inspect backup";
           return output.stat({ bigint: true });
@@ -228,28 +230,71 @@ function prepareJournal(target: checkedTarget) {
       if ("status" in worker) return worker;
       const asar = await stagePackedArchive(target, directory, worker);
       if ("status" in asar) return asar;
-      const executable = await stageIntegrityCarrier(target, directory, asar.headerJsonSha256);
-      if ("status" in executable) return executable;
       const { profile } = target;
-      const files = [
-        [
-          "executable",
-          profile.executable,
-          target.executable,
-          target.executableSnapshot,
-          executable,
-          "backup-executable.exe",
-        ],
-        ["asar", profile.asar, target.asar, target.asarSnapshot, asar, "backup-app.asar"],
-        [
-          "worker",
-          profile.looseWorker,
-          target.worker,
-          target.workerSnapshot,
-          worker,
-          "backup-worker.js",
-        ],
-      ] as const;
+      const stages = new Map<role, fingerprint & { path: string; snapshot: BigIntStats }>([
+        ["worker", worker],
+        ["asar", asar],
+      ]);
+      if (profile.bundle) {
+        operation = "prepare signed bundle";
+        path = join(target.gameRoot, profile.bundle.path);
+        for (const [role, staged] of await stageSignedBundle(
+          target,
+          directory,
+          profile.bundle,
+          worker.path,
+          asar.path,
+          asar.headerJsonSha256,
+        ))
+          stages.set(role, staged);
+      } else {
+        const executable = await stageIntegrityCarrier(target, directory, asar.headerJsonSha256);
+        if ("status" in executable) return executable;
+        stages.set("executable", executable);
+      }
+      const files = [];
+      for (const role of installRoles(profile)) {
+        const pin = rolePin(profile, role);
+        const checked = target.roleSnapshots?.get(role);
+        let staged = stages.get(role);
+        const snapshot =
+          checked ??
+          {
+            executable: target.executableSnapshot,
+            asar: target.asarSnapshot,
+            worker: target.workerSnapshot,
+            plist: undefined,
+            seal: undefined,
+          }[role];
+        if (!pin || !staged || !snapshot) throw new InputChanged("Incomplete stage inventory.");
+        const canonical =
+          {
+            executable: target.executable,
+            asar: target.asar,
+            worker: target.worker,
+            plist: undefined,
+            seal: undefined,
+          }[role] ?? join(target.gameRoot, pin.path);
+        const mode = profile.bundle ? Number(snapshot.mode & 0o7777n) : undefined;
+        if (mode !== undefined) {
+          const handle = await open(staged.path, "r+");
+          try {
+            await handle.chmod(mode);
+            await handle.sync();
+            staged = { ...staged, snapshot: await handle.stat({ bigint: true }), mode };
+          } finally {
+            await handle.close();
+          }
+        }
+        files.push([
+          role,
+          { ...pin, ...(mode === undefined ? {} : { mode }) },
+          canonical,
+          snapshot,
+          staged,
+          artifactNames(profile, role)[1],
+        ] as const);
+      }
       const inventory: inventoryEntry[] = [];
       const record = {
         schemaVersion: 1,
@@ -270,8 +315,16 @@ function prepareJournal(target: checkedTarget) {
           targetPath: relativePath(join(target.gameRoot, old.path)),
           stagePath: relativePath(staged.path),
           backupPath: relativePath(join(directory.path, name)),
-          old: { sizeBytes: old.sizeBytes, sha256: old.sha256 },
-          new: { sizeBytes: staged.sizeBytes, sha256: staged.sha256 },
+          old: {
+            sizeBytes: old.sizeBytes,
+            sha256: old.sha256,
+            ...(old.mode === undefined ? {} : { mode: old.mode }),
+          },
+          new: {
+            sizeBytes: staged.sizeBytes,
+            sha256: staged.sha256,
+            ...(staged.mode === undefined ? {} : { mode: staged.mode }),
+          },
         })),
       };
       const json = JSON.stringify(record);
@@ -296,9 +349,6 @@ function prepareJournal(target: checkedTarget) {
         inventory.push(original, stagedEntry, await backup(original, expected, name));
       }
 
-      const { executable: carrier, asar: archive, worker: looseWorker } = inventoryByRole;
-      if (!carrier || !archive || !looseWorker)
-        throw new InputChanged("Incomplete publish inventory.");
       await directory.verifyDirectory();
       await syncDirectory(target.gameRoot);
       await syncDirectory(directory.path);
@@ -351,11 +401,7 @@ function prepareJournal(target: checkedTarget) {
         record,
         journalPath,
         directorySyncLimitations,
-        inventory: {
-          executable: carrier,
-          asar: archive,
-          worker: looseWorker,
-        },
+        inventory: inventoryByRole,
         journal: {
           ...journal,
           sizeBytes: Buffer.byteLength(json),

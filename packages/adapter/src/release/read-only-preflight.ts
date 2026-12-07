@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { type FileHandle, open, stat } from "node:fs/promises";
+import { type FileHandle, open, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { readPe } from "../integrity/pe-integrity.ts";
+import { CodeSignatureError, checkCodeSignature } from "../platform/macos/code-signature.ts";
+import { findInterruptedProbe } from "../platform/macos/interrupted-probe.ts";
+import { verifyArm64MachO } from "../platform/macos/mach-o.ts";
 import { type BindingRange, looseWorkerPath, matchBindings } from "./binding-catalog.ts";
 import {
   checkValue,
@@ -14,7 +17,10 @@ import {
   readWorker,
   sha256,
 } from "./binding-sources.ts";
+import { installRoles, rolePin } from "./install-roles.ts";
 import { type releaseProfile, supportedRelease } from "./release-profile.ts";
+
+import { readSteamFields } from "./steam-fields.ts";
 
 type Inputs = { gameRoot: string; manifestPath: string };
 type Reason =
@@ -50,37 +56,17 @@ export type PreflightResult =
     };
 
 function steamIdentity(bytes: Buffer) {
-  const tokens = decode(bytes).matchAll(/\s*("(?:[^"\\]|\\.)*"|[{}]|\S)/gy);
-  const next = () => tokens.next().value?.[1];
-  function object(depth: number): Map<string, unknown> {
-    if (depth > 32) throw new Error("manifest nesting exceeds limit");
-    const fields = new Map<string, unknown>();
-    for (let key = next(); key !== "}"; key = next()) {
-      if (!key?.startsWith('"') || key.length < 2) throw new Error("invalid manifest key");
-      key = key.slice(1, -1).toLowerCase();
-      if (fields.has(key)) throw new Error(`duplicate manifest key ${key}`);
-      const value = next();
-      if (value === "{") fields.set(key, object(depth + 1));
-      else if (value?.startsWith('"') && value.length >= 2) fields.set(key, value.slice(1, -1));
-      else throw new Error("invalid manifest value");
-    }
-    return fields;
-  }
-  if (next()?.toLowerCase() !== '"appstate"' || next() !== "{") {
-    throw new Error("invalid AppState manifest");
-  }
-  const data = object(0);
+  const data = readSteamFields(bytes, "appstate");
   const appId = data.get("appid");
   const buildId = data.get("buildid");
   if (
-    next() !== undefined ||
     typeof appId !== "string" ||
     !/^\d+$/.test(appId) ||
     typeof buildId !== "string" ||
     !/^\d+$/.test(buildId)
   )
     throw new Error("invalid Steam identity");
-  return { appId, buildId };
+  return { appId, buildId, installDirectory: data.get("installdir") };
 }
 
 export async function verifyPinnedManifest(
@@ -94,6 +80,14 @@ export async function verifyPinnedManifest(
   const identity = steamIdentity(bytes);
   checkValue(profile.steam.appId, identity.appId, "Steam app ID");
   checkValue(profile.steam.buildId, identity.buildId, "Steam build ID");
+  if (profile.bundle) {
+    checkValue(
+      profile.bundle.installDirectory,
+      String(identity.installDirectory),
+      "Steam install directory",
+    );
+    return identity;
+  }
   checkingFingerprint();
   checkValue(profile.steam.manifest.sizeBytes, size, "manifest size");
   checkValue(profile.steam.manifest.sha256, sha256(bytes), "manifest SHA-256");
@@ -140,11 +134,15 @@ export async function classifyWithProfile(
 ): Promise<PreflightResult> {
   let path = resolve(inputs.manifestPath);
   let mismatch: Reason = "unsupported-identity";
+  const root = resolve(inputs.gameRoot);
   const handles: FileHandle[] = [];
   const verifyUnchanged: Array<() => Promise<void>> = [];
 
   async function input(inputPath: string) {
     path = inputPath;
+    if (profile.bundle && (await realpath(path)) !== path) {
+      throw new Error("Redirected bundle or manifest input.");
+    }
     const file = await open(path, "r");
     handles.push(file);
     const before = await file.stat({ bigint: true });
@@ -177,8 +175,12 @@ export async function classifyWithProfile(
     mismatch = "unsupported-identity";
     const executablePath = resolve(inputs.gameRoot, profile.executable.path);
     const executable = await input(executablePath);
-    const pe = await readPe(executable.file, executable.size);
-    checkValue(profile.executable.peMachine, pe.machine, "PE machine");
+    const pe = profile.bundle ? undefined : await readPe(executable.file, executable.size);
+    if (pe) {
+      checkValue(profile.executable.peMachine, pe.machine, "PE machine");
+    } else {
+      await verifyArm64MachO(executable.file);
+    }
 
     const archivePath = join(resolve(inputs.gameRoot), profile.asar.path);
     const archive = await input(archivePath);
@@ -201,7 +203,31 @@ export async function classifyWithProfile(
 
     mismatch = "integrity-mismatch";
     path = executablePath;
-    await pe.checkIntegrity(profile.archiveIntegrity, asar.headerDigest);
+    await pe?.checkIntegrity(profile.archiveIntegrity, asar.headerDigest);
+    if (profile.bundle) {
+      mismatch = "fingerprint-mismatch";
+      for (const role of [profile.bundle.plist, profile.bundle.seal]) {
+        const member = await input(join(root, role.path));
+        await fingerprint(member.file, member.size, role);
+      }
+      path = join(root, profile.bundle.path);
+      const probe = await findInterruptedProbe(
+        installRoles(profile).flatMap((role) => {
+          const pin = rolePin(profile, role);
+          return pin ? [join(root, pin.path)] : [];
+        }),
+      );
+      if (probe) {
+        return {
+          status: "refused",
+          reason: "input-changed",
+          path: probe,
+          detail:
+            "Possible interrupted installer writability probe. Stop all installers, then remove this entry only if you confirm it came from the interrupted installer. Otherwise use Steam Verify integrity to restore the bundle. Rerun install afterward.",
+        };
+      }
+      await checkCodeSignature(path);
+    }
     path = archivePath;
     const sources = await readPackedBindings(asar, profile);
     sources.set(looseWorkerPath, workerBytes);
@@ -235,6 +261,14 @@ export async function classifyWithProfile(
     };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
+    if (error instanceof CodeSignatureError) {
+      return {
+        status: "refused",
+        reason: error.invalidSeal ? "input-changed" : "unreadable-input",
+        path,
+        detail,
+      };
+    }
     const code = (error as NodeJS.ErrnoException).code;
     if (error instanceof InputMismatch) {
       return {

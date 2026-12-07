@@ -1,7 +1,11 @@
 import { Ansis } from "ansis";
 import { cli, isArgsValidationError, isCommandNotFoundError } from "gunshi";
+import { selectInstallPlatform } from "../../adapter/src/platform/install-platform.ts";
 import { classifyPreflight } from "../../adapter/src/release/read-only-preflight.ts";
-import { withInstallTarget } from "../../adapter/src/transaction/install-transaction.ts";
+import {
+  classifyInstallTarget,
+  withInstallTarget,
+} from "../../adapter/src/transaction/install-transaction.ts";
 
 import { publishInstallTransaction } from "../../adapter/src/transaction/publish-install-transaction.ts";
 
@@ -16,22 +20,39 @@ export async function runInstaller(args: string[]) {
   if (args.some((arg) => arg.startsWith("--check-only="))) {
     return usage("Use the bare --check-only flag.");
   }
+  const targetFlags = ["--game-root", "--manifest-path"];
+  const hasExplicitTarget = targetFlags.some((flag) =>
+    args.some((arg) => arg === flag || arg.startsWith(`${flag}=`)),
+  );
+  if (
+    targetFlags.some((flag) =>
+      args.some((arg, index) => arg === `${flag}=` || (arg === flag && args[index + 1] === "")),
+    )
+  ) {
+    return usage("Target flag values must be nonempty.");
+  }
+  const platform = selectInstallPlatform();
+  const discover =
+    platform && "discoverSteamTarget" in platform ? platform.discoverSteamTarget : undefined;
   const inputArgs = {
-    "game-root": { type: "string", required: true, description: "Game directory" },
-    "manifest-path": { type: "string", required: true, description: "Steam app manifest" },
+    "game-root": { type: "string", required: !discover, description: "Game directory" },
+    "manifest-path": { type: "string", required: !discover, description: "Steam app manifest" },
   } as const;
-  type values = { "game-root": string; "manifest-path": string; "check-only"?: boolean };
+  type values = { "game-root"?: string; "manifest-path"?: string; "check-only"?: boolean };
   let exitCode = 0;
   async function run(values: values, positionals: string[], rest: string[], install: boolean) {
     if (positionals.length !== 1 || rest.length) {
       exitCode = usage("Unexpected positional arguments.");
       return;
     }
-    if (!values["game-root"] || !values["manifest-path"]) {
+    const gameRoot = values["game-root"];
+    const manifestPath = values["manifest-path"];
+    if ((!gameRoot || !manifestPath) && (!discover || hasExplicitTarget)) {
       exitCode = usage("Supply both target flags.");
       return;
     }
-    const inputs = { gameRoot: values["game-root"], manifestPath: values["manifest-path"] };
+    const inputs = gameRoot && manifestPath ? { gameRoot, manifestPath } : await discover?.();
+    if (!inputs) throw new Error("No installer target found.");
     const result = install
       ? values["check-only"]
         ? await withInstallTarget(inputs, async ({ preflight }) => ({
@@ -39,7 +60,9 @@ export async function runInstaller(args: string[]) {
             status: "ready" as const,
           }))
         : await publishInstallTransaction(inputs)
-      : await classifyPreflight(inputs);
+      : discover && platform
+        ? await classifyInstallTarget(inputs, platform)
+        : await classifyPreflight(inputs);
     console.log(JSON.stringify(result, null, 2));
     exitCode = result.status === "refused" ? 1 : 0;
   }

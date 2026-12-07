@@ -372,7 +372,7 @@ test("refuses an unsupported host before touching the target or lock directory",
     ),
   ];
   const originals = await Promise.all(candidates.map((path) => readFile(path)));
-  vi.stubGlobal("process", Object.create(process, { platform: { value: "darwin" } }));
+  vi.stubGlobal("process", Object.create(process, { platform: { value: "linux" } }));
   try {
     await expect(withInstallTarget(paths, use, options)).resolves.toMatchObject({
       reason: "unsupported-platform",

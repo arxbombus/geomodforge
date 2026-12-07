@@ -23,3 +23,4 @@ Browse the [detail index](runtime-compatibility/index.md).
 
 - [Platforms and game updates](runtime-compatibility/platforms-and-game-updates.md) covers platform verification, installer scope, and compatibility across game builds.
 - [Windows installation and recovery](runtime-compatibility/windows-installation.md) covers release validation, staged replacement, recovery, and launch attempts during installation and restore.
+- [Apple Silicon installation and recovery](../macos-fixtures.md#native-installer-and-recovery) covers Steam discovery, bundle signing, recovery, and isolated Steam launch checks.

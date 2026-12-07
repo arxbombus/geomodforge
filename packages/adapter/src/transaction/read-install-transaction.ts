@@ -3,6 +3,7 @@ import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, readdir } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import modkit from "../../../../package.json" with { type: "json" };
+import { artifactNames, installRoles, type role, rolePin } from "../release/install-roles.ts";
 import { sameFileSnapshot, verifyPinnedManifest } from "../release/read-only-preflight.ts";
 import {
   type fileDiagnostic,
@@ -14,13 +15,6 @@ import {
 import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
 import { type fingerprint, hashFile, type inventoryEntry } from "./rollback-journal.ts";
 
-export const roles = ["executable", "asar", "worker"] as const;
-type role = (typeof roles)[number];
-const artifactNames = {
-  executable: ["integrity-carrier.exe", "backup-executable.exe"],
-  asar: ["app.asar", "backup-app.asar"],
-  worker: ["simulation-worker.bundle.js", "backup-worker.js"],
-} as const;
 const prefix = ".geomodkit-transaction-";
 class InvalidEvidence extends Error {}
 
@@ -40,8 +34,8 @@ function digest(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
-function parseFingerprint(value: unknown): fingerprint {
-  const { sizeBytes, sha256 } = object(value);
+function parseFingerprint(value: unknown, modes: boolean): fingerprint {
+  const { sizeBytes, sha256, mode } = object(value);
   requireEvidence(
     typeof sizeBytes === "number" &&
       Number.isSafeInteger(sizeBytes) &&
@@ -49,6 +43,13 @@ function parseFingerprint(value: unknown): fingerprint {
       digest(sha256),
     "Invalid file fingerprint.",
   );
+  if (modes) {
+    requireEvidence(
+      typeof mode === "number" && Number.isInteger(mode) && mode >= 0 && mode <= 0o7777,
+      "Invalid journal mode.",
+    );
+    return { sizeBytes, sha256, mode };
+  }
   return { sizeBytes, sha256 };
 }
 
@@ -197,7 +198,11 @@ export class RecoveryEvidence {
         copy,
       );
       this.at(entry.path, "verify file digest");
-      requireEvidence(matches, "File fingerprint changed.");
+      requireEvidence(
+        matches &&
+          (expected.mode === undefined || Number(entry.snapshot.mode & 0o7777n) === expected.mode),
+        "File fingerprint changed.",
+      );
     });
   }
 
@@ -211,10 +216,16 @@ export class RecoveryEvidence {
       const read = (buffer: Buffer, length: number, position: number) =>
         file.read(buffer, 0, length, position);
       const size = entry.snapshot.size;
-      const isOld = size === BigInt(old.sizeBytes) && (await hashFile(old, read));
-      const isNew = isOld
-        ? old.sizeBytes === next.sizeBytes && old.sha256 === next.sha256
-        : size === BigInt(next.sizeBytes) && (await hashFile(next, read));
+      const mode = Number(entry.snapshot.mode & 0o7777n);
+      const matchesMode = (expected: fingerprint) =>
+        expected.mode === undefined || expected.mode === mode;
+      const isOld =
+        matchesMode(old) && size === BigInt(old.sizeBytes) && (await hashFile(old, read));
+      const isNew =
+        matchesMode(next) &&
+        (isOld
+          ? old.sizeBytes === next.sizeBytes && old.sha256 === next.sha256
+          : size === BigInt(next.sizeBytes) && (await hashFile(next, read)));
       this.at(entry.path, "classify target fingerprint");
       requireEvidence(isOld || isNew, "Target matches neither journal fingerprint.");
       requireEvidence(!committed || isNew, "Committed receipt requires all new targets.");
@@ -275,15 +286,8 @@ export class RecoveryEvidence {
 export async function beforeRecoveryLock(context: lockedContext) {
   const evidence = new RecoveryEvidence(context);
   try {
-    const names = await evidence.names();
-    if (!names.length) return false;
-    for (const name of names) {
-      const directory = join(context.gameRoot, name);
-      const snapshot = await evidence.snapshot(directory, true);
-      const journalPath = join(directory, "journal.json");
-      if (await evidence.optional(journalPath)) evidence.journalPath = journalPath;
-      await evidence.directory(directory, snapshot);
-    }
+    const { active } = await scanTransactions(evidence);
+    if (!active) return false;
     await evidence.manifest();
     return true;
   } catch (error) {
@@ -346,6 +350,7 @@ async function scanTransactions(evidence: RecoveryEvidence) {
 export async function readInstallTransaction(evidence: RecoveryEvidence) {
   const { context } = evidence;
   const { gameRoot, rootSnapshot, profile } = context;
+  const roles = installRoles(profile);
   const scanned = await scanTransactions(evidence);
   if (!scanned.active) return;
   const { directory, directorySnapshot, journalPath, receiptPath, hasReceipt } = scanned.active;
@@ -443,13 +448,14 @@ export async function readInstallTransaction(evidence: RecoveryEvidence) {
       const rows = targets.filter((row) => row.role === role);
       requireEvidence(rows.length === 1 && rows[0], "Journal must record each role once.");
       const [row] = rows;
-      const expected = role === "worker" ? profile.looseWorker : profile[role];
-      const [stageName, backupName] = artifactNames[role];
+      const expected = rolePin(profile, role);
+      requireEvidence(expected, "Unexpected role.");
+      const [stageName, backupName] = artifactNames(profile, role);
       const relativePath = (path: string) => relative(gameRoot, path).replaceAll("\\", "/");
       const path = join(gameRoot, expected.path);
       const backupPath = join(directory, backupName);
-      const old = parseFingerprint(row.old);
-      const next = parseFingerprint(row.new);
+      const old = parseFingerprint(row.old, Boolean(profile.bundle));
+      const next = parseFingerprint(row.new, Boolean(profile.bundle));
       requireEvidence(
         row.targetPath === relativePath(path) &&
           row.stagePath === relativePath(join(directory, stageName)) &&

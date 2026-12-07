@@ -3,6 +3,8 @@ import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { syncJournalDirectory } from "../platform/directory-sync.ts";
+import { checkCodeSignature } from "../platform/macos/code-signature.ts";
+import { installRoles, type role } from "../release/install-roles.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import {
   type fileDiagnostic,
@@ -31,8 +33,6 @@ import {
 } from "./rollback-journal.ts";
 
 class InputChanged extends Error {}
-const roles = ["worker", "asar", "executable"] as const;
-type role = (typeof roles)[number];
 
 export function publishInstallTransaction(inputs: inputs, options?: options) {
   return withInstallTarget(
@@ -47,6 +47,7 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
         const parents = new Map<string, BigIntStats>();
         let path = journalPath;
         let operation = "verify publish inventory";
+        const roles = installRoles(target.profile, true);
         let activeRole: role | undefined;
         let tempIdentity: BigIntStats | undefined;
         let receiptRefusal: Awaited<ReturnType<typeof inspectGameState>>;
@@ -115,7 +116,13 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
             );
             await verify(entry, file);
             operation = "verify file digest";
-            if (!matches) throw new InputChanged("File bytes changed.");
+            if (
+              !matches ||
+              (expected.mode !== undefined &&
+                Number(entry.snapshot.mode & 0o7777n) !== expected.mode)
+            ) {
+              throw new InputChanged("File bytes or permissions changed.");
+            }
           });
         }
 
@@ -156,13 +163,15 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
             record.targets.length !== roles.length ||
             new Set(record.targets.map((entry) => entry.role)).size !== roles.length
           ) {
-            throw new InputChanged("Expected three distinct publish roles.");
+            throw new InputChanged("Unexpected publish roles.");
           }
           const identities = new Set<string>();
           const paths = new Set<string>();
           for (const entry of record.targets) {
             activeRole = entry.role;
-            const { original, staged } = inventory[entry.role];
+            const member = inventory[entry.role];
+            if (!member) throw new InputChanged("Missing publish role.");
+            const { original, staged } = member;
             path = original.path;
             operation = "verify publish inventory";
             if (
@@ -199,11 +208,13 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
           for (const role of roles) {
             activeRole = role;
             const member = inventory[role];
+            if (!member) throw new InputChanged("Missing publish role.");
             await verifyBytes(member.original, member.old);
           }
           for (const role of roles) {
             activeRole = role;
             const member = inventory[role];
+            if (!member) throw new InputChanged("Missing publish role.");
             await verifyBytes(member.staged, member.new);
             await verifyBytes(member.original, member.old);
             await checkDirectories();
@@ -221,6 +232,7 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
           for (const role of roles) {
             activeRole = role;
             const member = inventory[role];
+            if (!member) throw new InputChanged("Missing publish role.");
             await checkDirectories();
             const snapshot = await canonicalSnapshot(
               member.original.path,
@@ -241,16 +253,25 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
           }
           activeRole = undefined;
           await checkDirectories();
-          operation = "verify game state before receipt";
-          path = target.executable;
-          const state = await inspectGameState(target.executable);
-          if (state) return { ...state, operation, journalPath };
-
+          if (target.profile.bundle) {
+            operation = "verify published bundle signature";
+            path = join(target.gameRoot, target.profile.bundle.path);
+            await checkCodeSignature(path);
+          }
           const bytes = Buffer.from(JSON.stringify(receipt));
           path = temporaryPath;
           operation = "create receipt temporary file";
-          const { handle: writer, identity } =
-            await directory.openVerifiedStageFile("receipt.json.tmp");
+          const { handle: writer, identity } = await directory.openVerifiedStageFile(
+            "receipt.json.tmp",
+            async () => {
+              operation = "verify game state before receipt";
+              path = target.executable;
+              receiptRefusal = await inspectGameState(target.executable);
+              if (receiptRefusal) throw receiptRefusal;
+              operation = "create receipt temporary file";
+              path = temporaryPath;
+            },
+          );
           tempIdentity = identity;
           const snapshot = await using(writer, async () => {
             operation = "write receipt";
@@ -268,6 +289,11 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
           await checkDirectories();
           await verify(temp);
           await verifyReceiptAbsent();
+          if (target.profile.bundle) {
+            operation = "verify published bundle signature";
+            path = join(target.gameRoot, target.profile.bundle.path);
+            await checkCodeSignature(path);
+          }
           operation = "verify game state before receipt";
           path = target.executable;
           receiptRefusal = await inspectGameState(target.executable);
@@ -290,7 +316,11 @@ export function publishInstallTransaction(inputs: inputs, options?: options) {
               });
             }
           }
-          if (receiptRefusal && error === receiptRefusal) {
+          if (
+            receiptRefusal &&
+            (error === receiptRefusal ||
+              (error instanceof StageFileError && error.cause === receiptRefusal))
+          ) {
             return {
               ...receiptRefusal,
               operation: boundary.operation,
