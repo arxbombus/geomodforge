@@ -16,7 +16,7 @@ sources:
 
 Each numbered item depends on its predecessor and the named native checkpoint inputs in the [implementation sequence](../implementation-sequence.md). Each item produces one independently reviewable result.
 
-1. A1 — Create the Node workspace manifest for `@geomodkit/cli`. Verify pnpm lists the package.
+1. A1 — Create the Node workspace manifest for `@geoplanetical-modkit/cli`. Verify pnpm lists the package.
 2. A1 — Install dependencies only. Pin `gunshi` to `0.37.3` and `ansis` to `4.5.0` in that manifest. Verify both lockfile resolutions and a frozen pnpm install before the first CLI import.
 3. A1 — Wire the compiled ESM shebang entry to the public bin. Invoke the installed `geomodkit` shim.
 4. A1 — Implement Gunshi root help. Check stdout lists the available author commands and points players to the installer.
