@@ -13,9 +13,9 @@ sources:
 
 # First engine verification
 
-Install once on a known Windows build, then load two compiled mods into one game session. Open a native page with a contribution, switch it to the selected replacement and use a new shortcut route. Verify that a typed treasury command reaches the actual ledger and that a worker event returns to interested consumers. Reload the UI and reopen a save to verify ownership and teardown separately. Exercise absent and failing providers as well as the working path. Once these boundaries work end to end, use a second real game build to evaluate generated bindings.
+The table records earlier verification proposals. Follow the [accepted sequence](../implementation-sequence.md) for Mac qualification and later checks.
 
-| Stage | Verified location on 1.2.2/27160664 | Adapter responsibility and outstanding integration check |
+| Stage | Verified location on 1.2.2/27160664 | Earlier verification proposal |
 | --- | --- | --- |
 | Identify and install | Steam app 940230 manifest, ASAR package.json main and version, Electron executable ASAR integrity record, packed electron/main.js, electron/preload.js and renderer/app.bundle.js, unpacked renderer/simulation-worker.bundle.js. | Select exactly one release profile by platform, architecture, Steam build and verified input hashes before writes. Stage and restore under the transaction described in [Runtime and compatibility](../runtime-compatibility.md). Prove cold normal launch after install and after restore on an independently obtained clean copy. |
 | Inspect | electron/mods/mod-discovery.js discoverModCandidates combines userData/mods and installedWorkshopRoots. mod-manifest.js validateModManifest rejects unknown fields. mod-scanner.js prepareModCode reads bounded declared files, syntax-checks worker JS without execution and parses JSON. | Reuse native candidate identity, native author-local/Workshop dedup and bounded file reader. Recognize a reserved format-3 data entry named modkit-package. Inspect its schema and resolved files before activation. Surface path, realm, owner and expected/actual constraints in the manager. Verify an invalid renderer asset blocks both halves and its required consumers, with independent native and ModKit packages still working. |

@@ -29,7 +29,7 @@ data/
     seven-realms.json
 ```
 
-The data slice extends the treasury example with `data/countries/switzerland.json`. The engine slice uses the existing vanilla inputs and reaches the ledger after the campaign is ready.
+Gate A uses vanilla inputs. Gate E qualifies authored content.
 
 ```json
 {
@@ -48,9 +48,9 @@ Resolve the active scenario and its providers first. Compose enabled compatible 
 
 Derive indexes and calibration from the final input. Keep player progress in campaign state, which has its own ownership and migrations. A different world or scenario starts a new campaign unless an explicit save migration has been designed. See [Map data](map-data.md) for geometry, assets and spatial datasets, and [Scenarios and total conversions](total-conversions.md) for system and world selection.
 
-### First engine slice handoff
+### Native initialization handoff
 
-The first activation carries the native world and its scenario/initialization identity into both realms, with a separate ordered contribution inventory. Reserve an explicit pre-initialization resolution step for content and map providers. The first slice can represent the vanilla inputs through the adapter and diagnose unsupported authored catalogs. It must keep content inputs distinct from renderer artifacts, a saved campaign and its current balance. The original `LEt.boot` branches to `loadEconomicT0Checkpoint` for a new campaign and then calls `buildWorld`. The primary treasury example uses that native boot path. When data lands, compare the independent `treasury_opening_cash` path and the already measured scratch override with the validated input/cache flow below.
+Gate A preserves stock startup. Gate E resolves content before native construction. The hook and checkpoints remain open.
 
 ## Day-zero economy checkpoint
 
@@ -65,4 +65,4 @@ The game ships a precomputed opening economy checkpoint. With unchanged inputs, 
 
 Reuse a checkpoint after a Tailwind, layout or widget edit. Changing treasury at campaign start, geographic data, a relevant game build or a participating startup rule should change the key. Start with deterministic declarative initialization. A hook with untracked file inputs, time or randomness requires explicit input tracking or a non-cacheable path. Keep one-off campaign side effects separate from the cacheable solved snapshot.
 
-The existing Aurelia tooling already captures a native checkpoint and derives a fingerprint from its input assets. Reuse that evidence while validating the different lifecycle of a per-user runtime cache. A first slice passes when the correct treasury appears after a miss, an identical second launch uses the cache, a relevant data edit invalidates it and a UI-only edit reuses it. Compare resumed game state as well as elapsed time.
+The existing Aurelia tooling already captures a native checkpoint and derives a fingerprint from its input assets. Reuse that evidence while validating the different lifecycle of a per-user runtime cache. A future checkpoint-cache proof verifies correct treasury after a miss, reuse on an identical launch, invalidation after a relevant data edit, and reuse after a UI-only edit. Gate A uses stock startup, and Gate E qualifies authored input composition before native construction. Compare resumed game state as well as elapsed time.

@@ -15,7 +15,7 @@ sources:
 
 # Prototype evidence
 
-These are scratch results from the Windows installation. The local `playground/` directory is ignored by Git, so this record captures the useful observations and verification limits for a fresh checkout.
+These are scratch results from the Windows installation. The local `scripts/playground/` directory is ignored by Git, so this record captures the useful observations and verification limits for a fresh checkout.
 
 ## What moves into the real framework
 

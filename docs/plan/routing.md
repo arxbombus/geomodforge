@@ -27,14 +27,14 @@ Use namespaced IDs for mod routes, such as `treasury-tools/treasury`. The owning
 
 ```ts
 // route-refs.ts
-import { defineRouteRef } from "@geoplanetical-modkit/sdk/ui";
+import { defineRouteRef } from "@geoplanetical-modkit/sdk";
 
 export const treasuryRoute = defineRouteRef("treasury-tools/treasury");
 ```
 
 ```ts
 // routes.ts
-import { defineRoute } from "@geoplanetical-modkit/sdk/ui";
+import { defineRoute } from "@geoplanetical-modkit/sdk";
 import TreasuryPage from "./treasury-page";
 import { treasuryRoute } from "./route-refs";
 
@@ -47,7 +47,7 @@ export const routes = [
 ];
 ```
 
-Omitting the parameter schema declares a route with no parameters. The first-slice project uses a parameterless reference and resolves the current player from its campaign session. A shared reference is more useful than a central union of every route ID in the game or Workshop. ModKit can also resolve a name at runtime for data-driven links. Those links use the same ownership, validation and availability rules.
+Omitting the parameter schema declares a route with no parameters. This later routing example uses a parameterless reference and resolves the current player from its campaign session. A shared reference is more useful than a central union of every route ID in the game or Workshop. ModKit can also resolve a name at runtime for data-driven links. Those links use the same ownership, validation and availability rules.
 
 | Destination | Example | Availability |
 | --- | --- | --- |

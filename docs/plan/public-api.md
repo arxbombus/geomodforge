@@ -13,28 +13,9 @@ sources:
 
 # Public API and simulation
 
-Publish a ModKit SDK that authors import from TypeScript. Expose supported concepts through stable names and an explicit boundary between UI and simulation entry points. ModKit imports are the public authoring contract. A future convenience `geo` namespace can expose those same typed capabilities. The existing game's `geo` API remains a source of useful native contracts. In the installed game, its code-mod layer already has lifecycle handlers, facts, commands, rule terms, a data-driven `geo.page` and persistent `geo.state`. Confirm each native operation, payload and supported version before making a ModKit promise about it.
+Authors consume stable declarations from the named SDK root. Gate A exposes a mod declaration, one named page and typed mount context. Treasury availability is explicit. The SDK exposes read and positive credit in billions. The native worker owns validation, attribution and balances. Renderer session projects confirmed outcomes, failures and unknown post-dispatch outcomes into the mount's lifetime.
 
-| Interface | Author experience | Runtime owner |
-| --- | --- | --- |
-| View | Read a typed snapshot or observe updates, for example `useTreasury().balanceBn()`. | Renderer projects worker-owned data through a session client. |
-| Command | Request a typed action and receive result or error, for example `adjustBn(1)`. | Worker validates and commits through the native simulation path. |
-| Event | React to facts or lifecycle transitions, for example a treasury change. | Worker delivers committed events in a documented order. |
-| Public capability | Read a named view or request an action owned by a required mod. | Provider exposes a versioned contract. See [Mod dependencies and submods](mod-dependencies.md). |
-
-```tsx
-import { useTreasury } from "@geoplanetical-modkit/sdk/ui";
-import { Button } from "@geoplanetical-modkit/components";
-
-export default function TreasuryBadge() {
-  const treasury = useTreasury();
-  return <Button onClick={() => treasury.adjustBn(1)}>{treasury.balanceBn()} bn</Button>;
-}
-```
-
-Views and commands carry serializable values across the process boundary. A renderer consumer reads a snapshot or signal. It changes the world by submitting a command. The worker remains authoritative for the balance, ledger and game consequences. In the prototype, the command posts actual credits and debits through the native ledger, including **Set** in billions, and the milestone logic emits native news on crossing 20,000 bn from below. Keep that scenario as the first public API contract test. See [Prototype evidence](prototype-evidence.md).
-
-The game already routes snapshot, subscription and domain calls through `view.snapshot`, `view.subscribe` and `domain.call` in the inspected build. Start by adapting a few useful views and commands with verified payloads, units, access rules and invalidation. Centralize subscriptions and refcount consumers. Native subscriptions are keyed by view ID, so two different parameter sets can overwrite each other. Use snapshots for parameter variants until multiplexing is verified. Reject stale responses after navigation or campaign changes and invalidate views when a command commits. Treat user-facing state like busy and error as shared composable behavior where several consumer screens need it.
+The native game can apply the cheat label and mark the campaign on the first native day tick. Gate A verifies that the initial read changes neither cash nor owner membership, then requires native rules membership before posting one credit. Qualify the credit against both native cash and the game finance display. Later provider, lifecycle and save APIs belong to Gate D. The detail pages describe earlier proposals for broader treasury commands, events and receipts. See the [implementation sequence](implementation-sequence.md) for current gate scope.
 
 ## Details
 

@@ -2,7 +2,7 @@
 
 type: Plan
 title: Treasury example
-description: The first-gate treasury project, including its UI and worker code.
+description: Earlier treasury example with proposed UI and worker code.
 status: draft
 sources:
 
@@ -13,15 +13,15 @@ sources:
 
 # Treasury example
 
-## The package that passes the first gate
+This earlier treasury example records desired author ergonomics. The [accepted Gate A scope](../implementation-sequence.md#gate-a-seeds) covers read and positive credit through a canonical worker and one named page. Set, debit, authored scripts and news hooks remain later proposals.
 
-The author runs `geomodkit init treasury-tools`, edits `modkit.config.ts`, `src/ui.ts`, `src/treasury-page.tsx`, `src/simulation.ts`, `src/styles.css` and `locales/en.json`, then runs `geomodkit check` and `geomodkit build`. The config declares ID treasury-tools, version 0.1.0, target Windows adapter capability treasury v1 and the desired worker/renderer contributions. Config is evaluated on the author's machine. Discover the two conventional source entries; data-only packages can omit both. Resolve declared exports via the TypeScript program, including re-exports. Check allowed hook signatures and cross-realm imports; fail on misspelled hooks or missing capabilities. Build the Solid 2 TSX UI using the matching Solid transform, Vite/Rolldown, CSS or Tailwind and one compatible runtime-owned Solid instance; use named ESM exports from the components package. Compile the worker to a self-contained classic script that registers against native geo. Validate the emitted artifact in its declared realm with its actual runtime syntax target.
+## Earlier example
 
-A3 compiles two minimal renderer fixtures against the shared host component. Once the session client, Button and route are available, A4 generates the complete treasury project from the CLI and type-checks it against the built SDK and component declarations using strict TypeScript settings. A5 uses its compiled notice handler and English locale entry for notices.milestone. The route definitions come from [Routing](../routing.md#declare-a-destination-and-open-it).
+This earlier proposal sketches future authoring. Gate A uses one named page and the runtime-owned worker recipe.
 
 ```ts
 // src/ui.ts
-import { defineUi } from "@geoplanetical-modkit/sdk/ui";
+import { defineUi } from "@geoplanetical-modkit/sdk";
 import { routes } from "./routes";
 
 export default defineUi({ routes });
@@ -30,7 +30,7 @@ export default defineUi({ routes });
 ```tsx
 // src/treasury-page.tsx
 import { Button } from "@geoplanetical-modkit/components";
-import { useTreasury } from "@geoplanetical-modkit/sdk/ui";
+import { useTreasury } from "@geoplanetical-modkit/sdk";
 
 export default function TreasuryPage() {
   const treasury = useTreasury();
@@ -48,7 +48,7 @@ export default function TreasuryPage() {
 
 ```ts
 // src/simulation.ts
-import type { simulationHooks } from "@geoplanetical-modkit/sdk/simulation";
+import type { simulationHooks } from "@geoplanetical-modkit/sdk";
 
 export const onTreasuryChanged: simulationHooks["onTreasuryChanged"] = (
   { countryKey, beforeBn, afterBn },

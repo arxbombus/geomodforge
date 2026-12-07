@@ -23,6 +23,8 @@ A disposable run copy is the recommended target for checks that modify game file
 
 ## Native installer and recovery
 
+This section describes the current installer. For Gate A use the isolated target, approved image and built entry points in the [accepted sequence](plan/implementation-sequence.md).
+
 The native installer targets Apple Silicon and Steam app 940230, build 27160664 (Geoplanetical 1.2.2). Run `mise exec -- pnpm run installer status`, `mise exec -- pnpm run installer install --check-only`, or `mise exec -- pnpm run installer install`. The installer discovers the primary Steam library and custom libraries listed in `libraryfolders.vdf`. You can also supply both `--game-root <game-root>` and `--manifest-path <steam-manifest>`. For a live target, use the discovered canonical pair. Keep Geoplanetical closed and Steam and other writers idle during install and recovery.
 
 The game root encloses `Geoplanetical.app`. The installer journals the loose simulation worker and ASAR under `Contents/Resources`, `Contents/Info.plist`, `Contents/_CodeSignature/CodeResources`, and `Contents/MacOS/Geoplanetical`. Its lock, stage, backups, and journal live outside the bundle. Before publication it verifies the vendor signature, patches the ASAR and plist on a private bundle copy, then shallow-signs and verifies the copy. The ASAR and signing sequence follows prior work in geoplanetical-mods. The spike's ad-hoc bundle passed `codesign --verify --deep --strict` and was rejected by `spctl --assess --type execute`.

@@ -15,28 +15,11 @@ sources:
 
 # Engine and bridge
 
-The ModKit engine is the in-game runtime that loads the selected packages, checks their registrations and connects them to the game's existing lifecycle. Its bridge consists of the actual calls, events and data transfers at the Electron main, renderer and simulation worker boundaries. Public SDK calls depend on that bridge. They should keep their semantics across supported game builds even when the adapter changes.
+The in-game runtime has four isolated entries. Main owns native inventory, launch admission, renderer trust and revocable pairing. Preload exposes a narrow bridge and brokers native transport. Renderer owns registration and the pinned Solid graph, contribution placement, mount lifetime and session outcomes. The native worker owns enrollment, treasury attribution and campaign lifetime. Neutral helpers depend only on contracts.
 
-```mermaid
-flowchart LR
-  installer["One-time installer"] --> main["Electron main and package activation"]
-  main --> renderer["Game renderer and Solid mounts"]
-  main --> worker["Native simulation worker and ModKit registrations"]
-  renderer <-->|"Native views, commands and events"| worker
-  worker --> save["Campaign snapshot and mod state"]
-```
+Gate A admits the exact canonical worker recipe through native enrollment and delivers one named page through the ordinary mount host. Main coordinates a complete paired UI candidate. A failed build or load preserves the current page. A throw after retirement disposes the partial mount and leaves a retryable panel error. Campaign, connection, owner, mount and generation lifetimes are distinct.
 
-## What runs where
-
-| Layer | Entry and work |
-| --- | --- |
-| Installer | Select an adapter for the verified executable, archive and worker. Install the minimum bootstrap hooks and record matching recovery information. Runs only for install, repair or upgrade. |
-| Electron main | Start the installed engine alongside normal game startup. Read compiled packages already discovered by the game, use the native manager's enabled state and coordinate local file I/O and dev diagnostics. |
-| Preload and renderer adapter | Expose the small bridge needed by the renderer, attach to native navigation and screen lifecycle, and hand mounts and typed session clients to the renderer engine. |
-| Simulation adapter | Attach at native worker bootstrap and registration seams. Execute scenario loading, gameplay rules, queries, commands and save adapters in the game's worker session. |
-| ModKit SDK | Marshal supported calls and expose typed data and registration shapes. Mod code imports these stable contracts. |
-
-The installed bootstrap is shared. On each game launch the runtime reads the enabled packages and registers their compiled entries with the appropriate context. The adapter wires known native worker entry points at installation or repair. Use the existing simulation host request mechanism when it provides the needed contract. The experimental loader crossed from Electron main to the renderer to evaluate a compiled UI artifact, and the patched native worker loaded a separate compiled simulation entry. The production bridge needs the same context boundaries with a versioned package protocol and reliable activation and teardown. See [Prototype evidence](prototype-evidence.md).
+Runtime emits the recipe and compiler linkage. The [implementation sequence](implementation-sequence.md) owns their qualification and later extensions. The detail pages retain earlier integration observations and proposals. The accepted package and realm boundaries above govern implementation.
 
 ## Details
 

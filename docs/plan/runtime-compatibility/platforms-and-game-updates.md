@@ -15,16 +15,10 @@ sources:
 
 # Platforms and game updates
 
-## Platforms
+The current target is game 1.2.2 (Steam build 27160664) on macOS Apple Silicon. Windows comes later behind the installer platform seam. Platform leaves own discovery, file layout, integrity and signing. The installer applies an approved image to an explicit compatible target, preserves known originals and reports overwrite through status.
 
-Start verified release work on Windows x64. Test macOS on the user's Apple Silicon Mac with the same compiled mod artifact. Separate game discovery, installation paths, archive integrity handling, signing behavior and local development transport into platform-specific code where needed. Steam lists Windows and Apple Silicon macOS. Proton requires separate verification. See [Geoplanetical on Steam](https://store.steampowered.com/app/940230/Geoplanetical/#sysreq) and [Electron ASAR integrity](https://www.electronjs.org/docs/latest/tutorial/asar-integrity).
+Installer hardening is incomplete and deferred. The MVP uses minimal install, status and restore operations and preserves existing durable behavior. Work labeled `hardening-deferred` is tracked at D and F.
 
-An installer upgrade or repair is scoped to supported files and a known pristine build. Verify the target, stage changes before commit, record baseline hashes and preserve an exact restore route for that installation. Handle close/start races and partial failures consistently. Keep user data and game saves outside the modified artifact set. Test arbitrary Steam library locations and protect paths and file permissions. Decide how to distribute the runtime or installer through Workshop after validating the actual upload and user flow.
+Gate B reserves game 1.2.3 (Steam build 27215136) for the bindings-drift study. Review the regenerated pack and report, assemble a new keyed image and admit it explicitly after the game update. Verify the same compiled mod against the new image. A missing optional mapping yields a diagnostic and leaves unrelated UI usable. An overwrite or unknown build requires classification against live bytes before replacement or restore.
 
-## Game updates
-
-Keep the adapter version and the public SDK version independent. A game update may replace the bootstrap, rename internals or change their behavior. Detect the installed build using its identity and relevant source hashes. A repair on a known build uses its verified adapter. Avoid restoring an old backup over new Steam files. On an unknown build, surface the compatibility error and leave a usable vanilla launch path. A known adapter can expose a missing optional capability with clear diagnostics. Required bootstrap or save failures need a clean refusal or recovery path.
-
-After the first engine features work, use the [bindings and generator plan](../bindings-generator.md) to regenerate some build-facing adapters. The generator is a maintainer tool that reduces repair work from minifier or layout changes. Runtime support still depends on a tested artifact and an install or repair path. Mod authors should only need to change their sources when their public contract or capability requirement changes.
-
-Verify install, launch, repeated enable and disable, uninstall, restore, Steam overwriting patched files, repair, rejected unsupported builds and recovery from an interrupted update. Run the same compiled mod against two supported game builds and on both supported platforms before claiming that compatibility scope.
+See [Bindings and generator](../bindings-generator.md) and the [implementation sequence](../implementation-sequence.md).

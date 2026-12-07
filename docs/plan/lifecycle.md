@@ -31,13 +31,15 @@ The installed 1.2.2 code-mod API already exposes `geo.on(...)`. Its dispatcher a
 
 The shipped API has no weekly subscription. A ModKit weekly hook would be a derived simulation pulse. It belongs in the worker, where the calendar and advancement are known.
 
+Gate D owns authored lifecycle and provider state. The signatures and scheduling below are proposals.
+
 ## Author-facing contract
 
 The engine always needs to bind callbacks to a phase, mod ID and session. ModKit can generate that registration from a conventional worker entry and its typed named exports. An author writing a periodic effect can implement a function directly. A data-only mod skips the worker entry entirely.
 
 ```ts
 // src/simulation.ts
-import type { simulationHooks } from "@geoplanetical-modkit/sdk/simulation";
+import type { simulationHooks } from "@geoplanetical-modkit/sdk";
 import { updateSupplyProgress } from "./supply-progress";
 
 export const onWeekClosed: simulationHooks["onWeekClosed"] = (context) => {

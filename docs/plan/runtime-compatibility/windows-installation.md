@@ -12,6 +12,8 @@ sources:
 
 # Windows installation and recovery
 
+This draft records a Windows-specific design and source installer evidence. Windows qualification follows the MVP through the [platform seam](platforms-and-game-updates.md). The [accepted sequence](../implementation-sequence.md) governs current release and qualification scope.
+
 ## Windows transaction and release profile
 
 Distribute a self-contained Windows x64 installer/restore executable and an integrity-checked runtime payload. Author Node, pnpm, Python and the sibling checkout belong outside the player installation. Discover Steam libraryfolders.vdf and appmanifest_940230.acf or accept an explicit game root. Validate the resolved root, bundled package version, executable architecture, release build and expected SHA-256 of each original target including the executable, entire archive and loose worker. Read package.json, packed entries and loose-file integrity records, check each binding has its required cardinality and scope, and validate the executable integrity carrier matches the unmodified ASAR header. Pinned profile inputs come from an independently clean copy. In a non-Steam test copy, pass the captured matching Steam manifest as evidence and still enforce binary fingerprints. Distinguish unsupported build, modified known build and exact already-installed receipt. Refuse unknown combinations before making any filesystem change in the target or profile, including directory creation. Check/read status never mutates a backup.

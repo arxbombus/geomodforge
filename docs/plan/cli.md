@@ -1,23 +1,14 @@
 ---
 
 type: Plan
-title: Author CLI
-description: Author commands, gate ownership and Windows qualification.
-status: draft
-sources:
-
-- resource: ".agent-workspace/plans/cli-gate-consolidated.md, ordered A and G subgates and later extensions."
+title: ModKit CLI
+description: Built author and player command routing, ownership and gate placement.
+status: stable
 
 ---
 
-# Author CLI
+# ModKit CLI
 
-A introduces the working commands. G (m-6) follows A and qualifies the author interface before B–F sign off their CLI extensions. The standalone installer owns player status, installation and recovery. The native manager owns activation and consent.
+Gate A wires the built `geomodkit` command to authoring and installer operations and verifies it through external examples. CLI owns argument parsing, reporting, streams and exit status. Authoring owns project resolution, native-folder build and paired development through one compiler. Installer owns install, status, known-original restore and overwrite classification. The native manager owns mod activation and native consent.
 
-The Node author CLI provides `init`, `check`, `build` and `dev`. The one-shot build and watcher share compiler and package rules.
-
-- [Implementation and qualification](cli/implementation-and-qualification.md) covers the ordered A and G subgates and the independent Windows acceptance suite.
-- [Command contract](cli/command-contract.md) specifies packaging, project discovery, command behavior, terminal output and installer ownership.
-- [Later gates and fixtures](cli/later-gates.md) lists the B–F extensions and the package selection, distributed bytes and parser fixtures.
-
-Browse the [detail index](cli/index.md).
+Gate B extends target support through a new keyed image. Gate F qualifies the packaged player command and the distribution flow on a clean profile without author tools. See the [implementation sequence](implementation-sequence.md) for acceptance evidence. Windows qualification comes later behind the platform seam.

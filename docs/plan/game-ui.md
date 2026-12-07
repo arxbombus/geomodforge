@@ -13,6 +13,8 @@ sources:
 
 # Game UI
 
+Gate A proves one named page per mod. The slots, editable pages, shared controls and shortcuts below are later proposals.
+
 Use Solid 2 TSX to author UI within the existing Electron renderer. JSX is a compiler transform that resolves to the Solid runtime and DOM. Authors can use ordinary HTML elements, reusable components and game actions through the SDK. `geo.page` can still be a useful native path for limited game-rendered data blocks. ModKit adds a path for fully authored game UI.
 
 | Author intent | Proposed surface | Runtime behavior |
@@ -30,7 +32,7 @@ Geoplanetical 1.2.2 builds the Stock Market markup inside its renderer bundle. I
 The hypothetical registry below shows the registrations separately within the same sketch. A badge-only mod would ship the slot contribution, and a page replacement could be shipped by a different mod.
 
 ```ts
-import { defineUi } from "@geoplanetical-modkit/sdk/ui";
+import { defineUi } from "@geoplanetical-modkit/sdk";
 import StockMarketPage from "./stock-market-page";
 import TreasuryBadge from "./treasury-badge";
 import { routes } from "./routes";
@@ -53,7 +55,7 @@ export default defineUi({
 ```
 
 ```tsx
-import { Slot, useStockMarket } from "@geoplanetical-modkit/sdk/ui";
+import { Slot, useStockMarket } from "@geoplanetical-modkit/sdk";
 import { Select } from "@geoplanetical-modkit/components";
 import { Listings, CompanyDetails } from "./market-widgets";
 

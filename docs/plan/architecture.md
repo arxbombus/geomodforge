@@ -3,7 +3,7 @@
 type: Plan
 title: Scope and architecture
 description: Product goals, runtime boundaries, package responsibilities and release assumptions.
-status: draft
+status: stable
 sources:
 
 - resource: "Git b528828:docs/plan/architecture.md, scope and runtime responsibilities."
@@ -24,9 +24,26 @@ Lazy-mount UI as screens become active, reuse the game's worker views and update
 
 The [prototype evidence](prototype-evidence.md) establishes a working starting point. The [implementation sequence](implementation-sequence.md) defines what must be verified for distribution and public compatibility.
 
-## Architecture details
+## Package ownership
 
-- [Runtime responsibilities](architecture/runtime-responsibilities.md) covers what each deliverable owns, consumes and produces.
-- [Activation and dependency contracts](architecture/activation-contracts.md) covers how launch, campaign state and release gates fit together.
+The accepted package map describes the planned structure. The existing mixed adapter is split as its callers migrate to the built roots. Add the C and E packages with their first consumers.
 
-Browse the [detail index](architecture/index.md).
+| Package · first gate | Layer and responsibility | May import |
+| --- | --- | --- |
+| contracts · A | Foundation, shared interchange and pure decoders | None |
+| sdk · A | Author foundation, stable declarations and author outcomes | None |
+| asar-source · A | Private Node adapter, bounded read-only ASAR access | None |
+| bindings · A | Offline generator, reviewed per-build pack/report and later reference export | contracts, asar-source; content from E when emitting its format |
+| runtime · A | In-game host, four isolated realm entries and two compiler artifacts | contracts; SDK types in renderer/worker; components in renderer from C; content in worker from E |
+| release · A | Offline composer, keyed inputs to installable image | contracts |
+| installer · A | Player operations, installed target, platform effects and durable lifecycle | contracts, asar-source |
+| authoring · A | Author tool, project to native folder or paired UI generation | contracts, sdk; content from E |
+| cli · A | Presentation, command routing and reporting | contracts, installer, authoring |
+| components · C | Public renderer presentation library, shared Solid controls | None; host-linked Solid peer |
+| content · E | Pure domain, catalog resolution and later world/scenario rules | contracts |
+
+## Artifact handoffs
+
+Bindings inspects a pinned pristine specimen offline and emits the keyed pack and capability report. Release is the sole image producer and verifies the pack, report and four matching runtime outputs. Installer consumes the assembled image through the platform seam. Runtime owns the versioned compiler linkage and canonical worker recipe. Authoring consumes these as files and emits the native mod folder or a complete paired UI generation. Repository tooling sequences builds and qualification.
+
+[Engineering guide](../engineering.md) defines the layers and three checked graphs. [Engine and bridge](engine-bridge.md) owns realm responsibilities. [Implementation sequence](implementation-sequence.md) describes each gate.
