@@ -22,9 +22,10 @@ import { inspectGameState } from "../../src/platform/macos/game-state.ts";
 import { macRelease } from "../../src/platform/macos/release-profile.ts";
 import { stageSignedBundle } from "../../src/platform/macos/stage-signed-bundle.ts";
 import { installRoles } from "../../src/release/install-roles.ts";
-import { refusal } from "../../src/transaction/installer-lock.ts";
+import { refusal } from "../../src/shared/install-errors.ts";
 import { publishInstallTransaction } from "../../src/transaction/publish-install-transaction.ts";
 import { createMacInstallImage } from "../release/fixtures/durable-format-image.ts";
+import { injectSyncCloseFaults } from "../transaction/directory-sync-faults.ts";
 
 const mac = test.runIf(process.platform === "darwin" && process.arch === "arm64");
 
@@ -105,7 +106,7 @@ mac("separates seal failures from tool errors and accepts informational stderr",
 
 mac("recovers in reverse macOS publication order", () => {
   expect(installRoles(macRelease, true)).toEqual(["worker", "asar", "plist", "seal", "executable"]);
-  expect(installRoles(macRelease)).toEqual([...installRoles(macRelease, true)].reverse());
+  expect(installRoles(macRelease)).toEqual(["executable", "seal", "plist", "asar", "worker"]);
 });
 
 mac.each(["copy", "plist", "sign", "verify", "delta", "success"] as const)(
@@ -471,6 +472,78 @@ mac.each([0, 1, 2, 3, 4, 5, "third-state"] as const)(
     } finally {
       sign.mockRestore();
       await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+const { rmOverride } = vi.hoisted(() => ({ rmOverride: vi.fn() }));
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    rm: (...args: Parameters<typeof fs.rm>) => rmOverride(...args) ?? fs.rm(...args),
+  };
+});
+
+mac.each(["succeeds", "fails"])(
+  "keeps signing output close first when use also fails and scratch removal %s",
+  async (outcome) => {
+    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-signing-"));
+    const stage = join(root, "stage");
+    const trace: string[] = [];
+    const syncFault = new Error("sync fault");
+    const closeFault = new Error("close fault");
+    const rmFault = new Error("rm fault");
+    const sign = vi.spyOn(signatureTools, "checkCodeSignature").mockResolvedValue(undefined);
+    try {
+      const { gameRoot, profile, files } = await createMacInstallImage(root);
+      await mkdir(stage);
+      const worker = join(stage, "worker");
+      const asar = join(stage, "archive");
+      await writeFile(worker, "staged worker");
+      await writeFile(asar, "staged archive");
+      rmOverride.mockImplementation((path, options) => {
+        if (dirname(path) !== stage || !relative(stage, path).startsWith("signing-")) return;
+        trace.push("rm");
+        expect(options).toEqual({ recursive: true, force: true });
+        return outcome === "fails" ? Promise.reject(rmFault) : fs.rm(path, options);
+      });
+      const openStageFile = vi.fn(async (name: string) => {
+        expect(name).toBe("integrity-carrier");
+        const file = await fs.open(join(stage, name), "wx");
+        injectSyncCloseFaults(file, trace, { sync: syncFault, close: closeFault });
+        return file;
+      });
+      const error: unknown = await stageSignedBundle(
+        { gameRoot, profile },
+        { path: stage, openStageFile },
+        profile.bundle,
+        worker,
+        asar,
+        "f".repeat(64),
+      ).catch((cause: unknown) => cause);
+      expect(trace).toEqual(["sync", "close", "rm"]);
+      expect(openStageFile).toHaveBeenCalledExactlyOnceWith("integrity-carrier");
+      const trees = (await readdir(stage)).filter((entry) => entry.startsWith("signing-"));
+      if (outcome === "succeeds") {
+        expect(error).toBe(closeFault);
+        expect(trees).toEqual([]);
+      } else {
+        expect(error).toBeInstanceOf(Error);
+        if (!(error instanceof Error)) throw error;
+        expect(error.message).toBe(
+          `${String(closeFault)}; signing copy cleanup: ${String(rmFault)}`,
+        );
+        expect(error.cause).toBe(closeFault);
+        expect(trees).toHaveLength(1);
+      }
+      for (const [path, bytes] of files)
+        expect(await readFile(join(gameRoot, path))).toEqual(bytes);
+    } finally {
+      rmOverride.mockReset();
+      sign.mockRestore();
+      await fs.rm(root, { recursive: true, force: true });
     }
   },
 );

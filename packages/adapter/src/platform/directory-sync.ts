@@ -1,5 +1,5 @@
 import type { FileHandle } from "node:fs/promises";
-import { errorCode } from "../transaction/installer-lock.ts";
+import { errorCode } from "../shared/install-errors.ts";
 
 export async function syncJournalDirectory(handle: FileHandle) {
   try {

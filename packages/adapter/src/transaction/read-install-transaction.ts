@@ -6,13 +6,19 @@ import modkit from "../../../../package.json" with { type: "json" };
 import { artifactNames, installRoles, type role, rolePin } from "../release/install-roles.ts";
 import { sameFileSnapshot, verifyPinnedManifest } from "../release/read-only-preflight.ts";
 import {
+  detail,
+  errorCode,
   type fileDiagnostic,
+  type rawFileDiagnostic,
+  refusal,
+} from "../shared/install-errors.ts";
+import {
   isRequiredPathDrift,
   type lockedContext,
   StageDirectoryError,
   StageFileError,
 } from "./install-transaction.ts";
-import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
+import { pathKey, realpath } from "./installer-lock.ts";
 import { type fingerprint, hashFile, type inventoryEntry } from "./rollback-journal.ts";
 
 const prefix = ".geomodkit-transaction-";
@@ -62,7 +68,7 @@ export class RecoveryEvidence {
   operation = "discover transactions";
   role: role | undefined;
   journalPath?: string;
-  closeFailures: fileDiagnostic[] = [];
+  closeFailures: rawFileDiagnostic[] = [];
 
   readonly context: lockedContext;
 

@@ -6,11 +6,10 @@ import { readPe } from "../integrity/pe-integrity.ts";
 import { CodeSignatureError, checkCodeSignature } from "../platform/macos/code-signature.ts";
 import { findInterruptedProbe } from "../platform/macos/interrupted-probe.ts";
 import { verifyArm64MachO } from "../platform/macos/mach-o.ts";
+import { checkValue, detail, InputMismatch } from "../shared/install-errors.ts";
 import { type BindingRange, looseWorkerPath, matchBindings } from "./binding-catalog.ts";
 import {
-  checkValue,
   decode,
-  InputMismatch,
   readAsar,
   readPackedBindings,
   readRange,
@@ -260,13 +259,13 @@ export async function classifyWithProfile(
       bindings: bindings.inventory,
     };
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const message = detail(error);
     if (error instanceof CodeSignatureError) {
       return {
         status: "refused",
         reason: error.invalidSeal ? "input-changed" : "unreadable-input",
         path,
-        detail,
+        detail: message,
       };
     }
     const code = (error as NodeJS.ErrnoException).code;
@@ -275,7 +274,7 @@ export async function classifyWithProfile(
         status: "refused",
         reason: mismatch,
         path,
-        detail,
+        detail: message,
         expected: error.expected,
         observed: error.observed,
       };
@@ -288,7 +287,7 @@ export async function classifyWithProfile(
           : code
             ? "unreadable-input"
             : "malformed-input";
-    return { status: "refused", reason, path, detail };
+    return { status: "refused", reason, path, detail: message };
   } finally {
     await Promise.allSettled(handles.map((file) => file.close()));
   }

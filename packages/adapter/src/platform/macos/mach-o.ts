@@ -1,5 +1,6 @@
 import type { FileHandle } from "node:fs/promises";
-import { checkValue, readRange } from "../../release/binding-sources.ts";
+import { readRange } from "../../release/binding-sources.ts";
+import { checkValue } from "../../shared/install-errors.ts";
 
 export async function verifyArm64MachO(file: FileHandle) {
   const header = await readRange(file, 0, 8);

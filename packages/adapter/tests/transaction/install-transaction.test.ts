@@ -10,22 +10,30 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { inspectGameState } from "../../src/platform/windows/game-state.ts";
+import { refusal } from "../../src/shared/install-errors.ts";
 import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
-import { realpath, refusal, withInstallerLock } from "../../src/transaction/installer-lock.ts";
+import { realpath, withInstallerLock } from "../../src/transaction/installer-lock.ts";
 import { fixture } from "../release/fixtures/preflight-image.ts";
 
-const { openOverride, tasklistOverride, portable } = vi.hoisted(() => ({
-  portable: vi.fn(),
-  openOverride: vi.fn(),
-  tasklistOverride: vi.fn(),
-}));
+const { openOverride, lstatOverride, unlinkOverride, tasklistOverride, portable } = vi.hoisted(
+  () => ({
+    portable: vi.fn(),
+    openOverride: vi.fn(),
+    lstatOverride: vi.fn(),
+    unlinkOverride: vi.fn(),
+    tasklistOverride: vi.fn(),
+  }),
+);
 vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
   return {
     ...fs,
+    lstat: (...args: Parameters<typeof fs.lstat>) => lstatOverride(...args) ?? fs.lstat(...args),
+    unlink: (...args: Parameters<typeof fs.unlink>) =>
+      unlinkOverride(...args) ?? fs.unlink(...args),
     open: (...args: Parameters<typeof fs.open>) => openOverride(...args) ?? fs.open(...args),
   };
 });
@@ -163,15 +171,16 @@ test("releases the lock on low space and callback errors", async () => {
     availableBytes: String(floor - 1n),
   });
   expect(await readFile(executable)).toEqual(before);
+  const callbackFault = new Error("callback failed");
   await expect(
     withInstallTarget(
       paths,
       async () => {
-        throw new Error("callback failed");
+        throw callbackFault;
       },
       options,
     ),
-  ).rejects.toThrow("callback failed");
+  ).rejects.toBe(callbackFault);
   await expect(withInstallTarget(paths, use, options)).resolves.toBe("ready");
 });
 
@@ -387,4 +396,148 @@ test("refuses an unsupported host before touching the target or lock directory",
   expect(options.gameState).not.toHaveBeenCalled();
   expect((await readdir(paths.gameRoot, { recursive: true })).sort()).toEqual(before);
   await expect(readdir(options.lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+const lockCases = [
+  ["dual", "reports callback, close and unlink failures in lock release order (distinct causes)"],
+  [
+    "mutable",
+    "reports callback, close and unlink failures in lock release order (same mutable cause)",
+  ],
+  ["format", "propagates a close formatter exception before guarded unlink"],
+  ["stat", "retains a lock when owner stat and close both fail"],
+  ["value", "preserves returned and metadata outcomes when lock release fails (returned)"],
+  ["metadata", "preserves returned and metadata outcomes when lock release fails (metadata)"],
+  ["replacement", "preserves a replacement lock after closing the acquired descriptor"],
+] as const;
+
+test.each(lockCases)("%s: %s", async (scenario) => {
+  const { root, paths, options } = await setup();
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const lockDirectory = options.lockDirectory;
+  const trace: string[] = [];
+  const primary = new Error("callback fault");
+  const closeFault = new Error("close fault");
+  const formatFault = new Error("format fault");
+  const sentinel = {};
+  let path = "";
+  openOverride.mockImplementation((candidate, flags) => {
+    if (flags !== "wx" || dirname(candidate) !== lockDirectory || !candidate.endsWith(".lock"))
+      return;
+    path = candidate;
+    return fs.open(candidate, flags).then((file) => {
+      const close = file.close.bind(file);
+      vi.spyOn(file, "close").mockImplementation(async () => {
+        await close();
+        trace.push("close");
+        if (scenario === "format") {
+          throw {
+            toString() {
+              trace.push("format");
+              throw formatFault;
+            },
+          };
+        }
+        if (scenario === "replacement") {
+          await fs.rename(path, join(root, "old-lock"));
+          await fs.writeFile(path, "foreign");
+          return;
+        }
+        if (scenario !== "metadata") throw closeFault;
+      });
+      if (scenario === "stat") {
+        vi.spyOn(file, "stat").mockImplementation(async (opts) => {
+          expect(opts).toEqual({ bigint: true });
+          trace.push("stat");
+          throw new Error("stat fault");
+        });
+      }
+      const write = file.writeFile.bind(file);
+      vi.spyOn(file, "writeFile").mockImplementation(async (bytes, opts) => {
+        if (scenario === "metadata" || scenario === "stat") trace.push("metadata");
+        if (scenario === "metadata") throw new Error("metadata fault");
+        await write(bytes, opts);
+      });
+      return file;
+    });
+  });
+  lstatOverride.mockImplementation((candidate, flags) => {
+    if (candidate !== path) return;
+    if (scenario !== "dual" && scenario !== "mutable") trace.push("lstat");
+    expect(flags).toEqual({ bigint: true });
+    return fs.lstat(candidate, flags);
+  });
+  unlinkOverride.mockImplementation((candidate) => {
+    if (candidate !== path) return;
+    trace.push("unlink");
+    if (scenario === "mutable") {
+      closeFault.message = "unlink fault";
+      return Promise.reject(closeFault);
+    }
+    if (scenario === "metadata" || scenario === "dual")
+      return Promise.reject(new Error("unlink fault"));
+    return fs.unlink(candidate);
+  });
+  const result = withInstallerLock(
+    paths.gameRoot,
+    async () => {
+      expect((await fs.lstat(path)).isFile()).toBe(true);
+      trace.push("callback");
+      if (scenario === "dual" || scenario === "mutable" || scenario === "format") throw primary;
+      return sentinel;
+    },
+    lockDirectory,
+  );
+
+  if (scenario === "format") {
+    await expect(result).rejects.toBe(formatFault);
+    expect(trace).toEqual(["callback", "close", "format"]);
+    expect(lstatOverride).not.toHaveBeenCalled();
+    expect(unlinkOverride).not.toHaveBeenCalled();
+    expect((await fs.lstat(path)).isFile()).toBe(true);
+    return;
+  }
+  const actual = await result;
+  const identityDetail = "File identity changed or could not be verified.";
+  const expected = {
+    dual: ["close fault\nunlink fault", { error: primary }, ["callback", "close", "unlink"]],
+    mutable: ["close fault\nunlink fault", { error: primary }, ["callback", "close", "unlink"]],
+    stat: [
+      `close fault\n${identityDetail}`,
+      { value: { status: "refused", reason: "lock-unavailable", path, detail: "stat fault" } },
+      ["stat", "close", "lstat"],
+    ],
+    value: ["close fault", { value: sentinel }, ["callback", "close", "lstat", "unlink"]],
+    metadata: [
+      "unlink fault",
+      { value: { status: "refused", reason: "lock-unavailable", path, detail: "metadata fault" } },
+      ["metadata", "close", "lstat", "unlink"],
+    ],
+    replacement: [identityDetail, { value: sentinel }, ["callback", "close", "lstat"]],
+  } as const;
+  const [detail, outcome, expectedTrace] = expected[scenario];
+  expect(actual).toStrictEqual({
+    status: "refused",
+    reason: "lock-release-failed",
+    path,
+    detail,
+    outcome,
+  });
+  if (scenario === "dual" || scenario === "mutable") {
+    expect(actual && "outcome" in actual && "error" in actual.outcome && actual.outcome.error).toBe(
+      primary,
+    );
+    expect(lstatOverride).toHaveBeenCalledExactlyOnceWith(path, { bigint: true });
+  }
+  if (scenario === "value" || scenario === "replacement") {
+    expect(actual && "outcome" in actual && "value" in actual.outcome && actual.outcome.value).toBe(
+      sentinel,
+    );
+  }
+  expect(trace).toEqual(expectedTrace);
+  if (scenario === "stat" || scenario === "replacement")
+    expect(unlinkOverride).not.toHaveBeenCalled();
+  if (scenario === "value") await expect(fs.lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  else expect((await fs.lstat(path)).isFile()).toBe(true);
+  if (scenario === "replacement") expect(await fs.readFile(path, "utf8")).toBe("foreign");
 });

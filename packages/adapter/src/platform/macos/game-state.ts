@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { detail, refusal } from "../../transaction/installer-lock.ts";
+import { detail, refusal } from "../../shared/install-errors.ts";
 
 const runPgrep = promisify(execFile);
 

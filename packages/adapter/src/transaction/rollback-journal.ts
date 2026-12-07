@@ -7,6 +7,13 @@ import { syncJournalDirectory } from "../platform/directory-sync.ts";
 import { stageSignedBundle } from "../platform/macos/stage-signed-bundle.ts";
 import { artifactNames, installRoles, type role, rolePin } from "../release/install-roles.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+import {
+  detail,
+  errorCode,
+  InputChanged,
+  type rawFileDiagnostic,
+  refusal,
+} from "../shared/install-errors.ts";
 import { stageIntegrityCarrier } from "../staging/stage-integrity-carrier.ts";
 import { stageLooseWorker } from "../staging/stage-loose-worker.ts";
 import { stagePackedArchive } from "../staging/stage-packed-archive.ts";
@@ -17,11 +24,10 @@ import {
   type stageDirectory,
   withStageDirectory,
 } from "./install-transaction.ts";
-import { detail, errorCode, pathKey, realpath, refusal } from "./installer-lock.ts";
+import { pathKey, realpath } from "./installer-lock.ts";
 
 export type fingerprint = { sizeBytes: number; sha256: string; mode?: number };
 export type inventoryEntry = { path: string; canonical: string; snapshot: BigIntStats };
-class InputChanged extends Error {}
 
 const chunkSize = 1024 * 1024;
 
@@ -72,7 +78,7 @@ function prepareJournal(target: checkedTarget) {
     let published = false;
     let operation = "verify transaction directory";
     let path = directory.path;
-    const closeFailures: { operation: string; path: string; cause: unknown }[] = [];
+    const closeFailures: rawFileDiagnostic[] = [];
     const directorySyncLimitations: { path: string; code: string }[] = [];
 
     async function using<T>(file: FileHandle, use: () => Promise<T>): Promise<T> {

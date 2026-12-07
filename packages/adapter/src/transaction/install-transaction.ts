@@ -22,13 +22,11 @@ import {
   sameFileSnapshot,
 } from "../release/read-only-preflight.ts";
 import type { releaseProfile } from "../release/release-profile.ts";
+import { detail, errorCode, type fileDiagnostic, refusal } from "../shared/install-errors.ts";
 import {
-  detail,
-  errorCode,
   OwnedFileChanged,
   pathKey,
   realpath,
-  refusal,
   unlinkOwnedFile,
   verifyOwnedFile,
   withInstallerLock,
@@ -480,13 +478,6 @@ export class StageDirectoryError extends Error {
     };
   }
 }
-
-export type fileDiagnostic = {
-  operation: string;
-  path: string;
-  cause: unknown;
-  reason?: "input-changed" | "stage-failed";
-};
 
 function cleanupDiagnostic(operation: string, path: string, cause: unknown): fileDiagnostic {
   if (cause instanceof StageDirectoryError) {

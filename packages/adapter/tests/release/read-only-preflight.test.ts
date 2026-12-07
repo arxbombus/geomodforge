@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { join, resolve } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
 import { packedPaths } from "../../src/release/binding-catalog.ts";
 import { classifyPreflight, classifyWithProfile } from "../../src/release/read-only-preflight.ts";
 
@@ -75,3 +75,65 @@ test("refuses a missing or ambiguous manifest", async () => {
     path: paths.manifestPath,
   });
 });
+
+const { openOverride } = vi.hoisted(() => ({ openOverride: vi.fn() }));
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    open: (...args: Parameters<typeof fs.open>) => openOverride(...args) ?? fs.open(...args),
+  };
+});
+
+test.each(["clean", "mismatch"])(
+  "keeps the manifest classification and clean result when close rejects (%s)",
+  async (scenario) => {
+    const { paths, profile } = await fixture(await inputs());
+    const pinned =
+      scenario === "clean" ? profile : { ...profile, steam: { ...profile.steam, appId: "99" } };
+    const control = await classifyWithProfile(paths, pinned);
+    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const rejectClose = vi.fn();
+    openOverride.mockImplementation((path, flags) => {
+      if (path !== resolve(paths.manifestPath) || flags !== "r") return;
+      return fs.open(path, flags).then((file) => {
+        const close = file.close.bind(file);
+        vi.spyOn(file, "close").mockImplementation(async () => {
+          await close();
+          rejectClose();
+          throw new Error("manifest close fault");
+        });
+        return file;
+      });
+    });
+    try {
+      const actual = await classifyWithProfile(paths, pinned);
+      expect(rejectClose).toHaveBeenCalledTimes(1);
+      expect(actual).toStrictEqual(control);
+      if (scenario === "mismatch") {
+        expect(actual).toStrictEqual({
+          status: "refused",
+          reason: "unsupported-identity",
+          path: resolve(paths.manifestPath),
+          detail: "Steam app ID mismatch",
+          expected: "99",
+          observed: "1",
+        });
+      } else {
+        expect(actual.status).toBe("clean");
+        if (actual.status === "clean") {
+          expect(actual.release).toStrictEqual({
+            gameVersion: "0.0.1",
+            platform: "win32",
+            arch: "x64",
+            appId: "1",
+            buildId: "2",
+          });
+          expect(actual.bindings).toHaveLength(23);
+        }
+      }
+    } finally {
+      openOverride.mockReset();
+    }
+  },
+);

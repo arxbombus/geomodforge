@@ -7,7 +7,13 @@ import { checkCodeSignature } from "../platform/macos/code-signature.ts";
 import { installRoles, type role } from "../release/install-roles.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import {
+  detail,
+  errorCode,
   type fileDiagnostic,
+  InputChanged,
+  refusal,
+} from "../shared/install-errors.ts";
+import {
   type inputs,
   isRequiredPathDrift,
   type options,
@@ -15,14 +21,7 @@ import {
   StageFileError,
   withInstallTarget,
 } from "./install-transaction.ts";
-import {
-  detail,
-  errorCode,
-  pathKey,
-  realpath,
-  refusal,
-  unlinkOwnedFile,
-} from "./installer-lock.ts";
+import { pathKey, realpath, unlinkOwnedFile } from "./installer-lock.ts";
 import { beforeRecoveryLock, sameIdentity } from "./read-install-transaction.ts";
 import { reconcileInstallTransaction } from "./reconcile-install-transaction.ts";
 import {
@@ -31,8 +30,6 @@ import {
   type inventoryEntry,
   withPreparedInstallTransaction,
 } from "./rollback-journal.ts";
-
-class InputChanged extends Error {}
 
 export function publishInstallTransaction(inputs: inputs, options?: options) {
   return withInstallTarget(

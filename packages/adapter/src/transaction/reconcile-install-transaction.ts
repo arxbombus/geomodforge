@@ -4,14 +4,13 @@ import { syncJournalDirectory } from "../platform/directory-sync.ts";
 import { appManagementHint } from "../platform/macos/app-management.ts";
 import { checkCodeSignature } from "../platform/macos/code-signature.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+import { type fileDiagnostic, refusal } from "../shared/install-errors.ts";
 import {
-  type fileDiagnostic,
   isRequiredPathDrift,
   type lockedContext,
   StageFileError,
   withStageDirectory,
 } from "./install-transaction.ts";
-import { refusal } from "./installer-lock.ts";
 import {
   RecoveryEvidence,
   readInstallTransaction,

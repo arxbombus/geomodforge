@@ -2,15 +2,23 @@ import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { bindingCatalog, looseWorkerPath, workerEntryPath } from "../release/binding-catalog.ts";
-import { checkValue, InputMismatch, readWorker, sha256 } from "../release/binding-sources.ts";
+import { readWorker, sha256 } from "../release/binding-sources.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+import {
+  checkValue,
+  detail,
+  errorCode,
+  InputMismatch,
+  type rawFileDiagnostic,
+  refusal,
+} from "../shared/install-errors.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
   StageFileError,
   type stageDirectory,
 } from "../transaction/install-transaction.ts";
-import { detail, errorCode, pathKey, realpath, refusal } from "../transaction/installer-lock.ts";
+import { pathKey, realpath } from "../transaction/installer-lock.ts";
 import { workerStagePayload } from "./worker-stage-payload.ts";
 
 const payloadSha256 = "f382e6924e320c1ebef2590cadc6e9e0685768bf11ea36ff72375cf8110f53b6";
@@ -42,7 +50,7 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
 
   let operation = "open locked worker";
   let path = worker;
-  const closeFailures: { operation: string; path: string; cause: unknown }[] = [];
+  const closeFailures: rawFileDiagnostic[] = [];
   async function close(handle: FileHandle, operation: string, path: string) {
     try {
       await handle.close();

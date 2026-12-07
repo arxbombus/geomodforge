@@ -4,6 +4,8 @@ import { lstat, mkdir, open, readFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { promisify } from "node:util";
+import { detail, errorCode, refusal } from "../shared/install-errors.ts";
+import { settle } from "../shared/settle.ts";
 
 export const realpath = promisify(nativeRealpath.native);
 
@@ -16,17 +18,7 @@ export function pathKey(path: string) {
     .toLowerCase();
 }
 
-export function refusal<R extends string>(reason: R, path: string, detail: string) {
-  return { status: "refused" as const, reason, path, detail };
-}
-
-export function detail(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-export function errorCode(error: unknown) {
-  return (error as NodeJS.ErrnoException | null)?.code;
-}
+export { refusal };
 
 async function contention(path: string) {
   try {
@@ -87,33 +79,27 @@ export async function withInstallerLock<T>(
   }
 
   let identity: BigIntStats | undefined;
-  let outcome: { value: T | ReturnType<typeof refusal<"lock-unavailable">> } | { error: unknown } =
-    { error: undefined };
-  const cleanup: string[] = [];
-  try {
-    try {
-      identity = await handle.stat({ bigint: true });
-      await handle.writeFile(JSON.stringify({ pid: process.pid, root }));
-    } catch (error) {
-      outcome = { value: refusal("lock-unavailable", path, detail(error)) };
-    }
-    if ("error" in outcome) outcome = { value: await useLock() };
-  } catch (error) {
-    outcome = { error };
-  } finally {
-    try {
-      await handle.close();
-    } catch (error) {
-      cleanup.push(detail(error));
-    }
-    try {
-      await unlinkOwnedFile(path, identity);
-    } catch (error) {
-      cleanup.push(detail(error));
-    }
-  }
-  if (cleanup.length) {
-    return { ...refusal("lock-release-failed", path, cleanup.join("\n")), outcome };
+  const cleanupDetails: string[] = [];
+  const { outcome, failures } = await settle(
+    async () => {
+      try {
+        identity = await handle.stat({ bigint: true });
+        await handle.writeFile(JSON.stringify({ pid: process.pid, root }));
+      } catch (error) {
+        return refusal("lock-unavailable", path, detail(error));
+      }
+      return useLock();
+    },
+    [
+      { operation: "close", path, run: () => handle.close() },
+      { operation: "unlink", path, run: () => unlinkOwnedFile(path, identity) },
+    ],
+    ({ cause }) => {
+      cleanupDetails.push(detail(cause));
+    },
+  );
+  if (failures.length) {
+    return { ...refusal("lock-release-failed", path, cleanupDetails.join("\n")), outcome };
   }
   if ("value" in outcome) return outcome.value;
   throw outcome.error;

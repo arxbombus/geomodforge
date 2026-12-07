@@ -3,9 +3,11 @@ import type * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { refusal, withInstallerLock } from "../../src/transaction/installer-lock.ts";
+import { refusal } from "../../src/shared/install-errors.ts";
+import { withInstallerLock } from "../../src/transaction/installer-lock.ts";
 import { publishInstallTransaction } from "../../src/transaction/publish-install-transaction.ts";
 import { fixture } from "../release/fixtures/preflight-image.ts";
+import { injectSyncCloseFaults, ioError } from "./directory-sync-faults.ts";
 
 const hooks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -52,7 +54,6 @@ vi.mock("../../src/platform/directory-sync.ts", async (original) => {
 const actual = await vi.importActual<typeof fs>("node:fs/promises");
 const roots: string[] = [];
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-const fault = (code: string) => Object.assign(new Error(code), { code });
 afterEach(async () => {
   vi.resetAllMocks();
   await Promise.all(
@@ -95,11 +96,11 @@ async function setup() {
   async function interrupt(prefix: number) {
     let swaps = 0;
     hooks.rename.mockImplementation((_source: string, destination: string) => {
-      if (targets.includes(destination) && swaps++ === prefix) throw fault("EIO");
+      if (targets.includes(destination) && swaps++ === prefix) throw ioError("EIO");
     });
     if (prefix === 3) {
       hooks.open.mockImplementation((path: string) => {
-        if (basename(path) === "receipt.json.tmp") throw fault("ENOSPC");
+        if (basename(path) === "receipt.json.tmp") throw ioError("ENOSPC");
       });
     }
     const result = await install();
@@ -276,7 +277,7 @@ test.each([
   const worker = image.targets[2];
   const backup = join(dirname(journalPath), "backup-worker.js");
   const before = await image.hashes(image.targets);
-  const cause = fault(
+  const cause = ioError(
     kind.startsWith("scratch") ? "ENOSPC" : kind === "missing backup" ? "ENOENT" : "EIO",
   );
   let path = worker;
@@ -307,7 +308,7 @@ test.each([
           const actualClose = file.close.bind(file);
           vi.spyOn(file, "close").mockImplementationOnce(async () => {
             await actualClose();
-            throw fault("EPERM");
+            throw ioError("EPERM");
           });
         }
         return file;
@@ -358,26 +359,75 @@ test("refuses to swap when the game state changes during staging", async () => {
   await image.verifyCleanup();
 });
 
-test("returns the archive with a post-commit sync warning", async () => {
-  const image = await setup();
-  const journalPath = await image.interrupt(0);
-  const cause = fault("EIO");
-  hooks.sync.mockRejectedValue(cause);
-  const archivePath = join(dirname(journalPath), "recovered-journal.json");
-  expect(await image.install()).toMatchObject({
-    status: "recovered",
-    archivePath,
-    warnings: [{ operation: "sync directory", path: dirname(journalPath), cause }],
-  });
-  await expect(actual.stat(archivePath)).resolves.toBeDefined();
-  await expect(actual.stat(journalPath)).rejects.toMatchObject({ code: "ENOENT" });
-  await image.verifyCleanup();
-});
+test.each(["sync", "sync and close", "close"])(
+  "returns the archive with a post-commit %s warning",
+  async (scenario) => {
+    const image = await setup();
+    const journalPath = await image.interrupt(2);
+    const journalBytes = await actual.readFile(journalPath);
+    const directory = dirname(journalPath);
+    const archivePath = join(directory, "recovered-journal.json");
+    const syncFault = ioError("EIO");
+    const closeFault = new Error("archive directory close");
+    const trace: string[] = [];
+    let archived = false;
+    let directoryFaults: ReturnType<typeof injectSyncCloseFaults> | undefined;
+    hooks.rename.mockImplementation(async (from: string, to: string) => {
+      await actual.rename(from, to);
+      if (from === journalPath && to === archivePath) {
+        archived = true;
+        trace.push("rename");
+      }
+    });
+    hooks.open.mockImplementation(async (path: string, flags: string) => {
+      const file = await actual.open(path, flags);
+      if (archived && path === directory && flags === "r") {
+        directoryFaults = injectSyncCloseFaults(file, trace, {
+          sync: scenario === "close" ? undefined : syncFault,
+          close: scenario === "sync" ? undefined : closeFault,
+        });
+      }
+      return file;
+    });
+    const result = await image.install();
+    expect(result).toMatchObject({ status: "recovered", archivePath });
+    const warnings = [
+      ...(scenario === "close"
+        ? []
+        : [{ operation: "sync directory", path: directory, cause: syncFault }]),
+      ...(scenario === "sync"
+        ? []
+        : [
+            {
+              operation: scenario === "close" ? "close file" : "close",
+              path: directory,
+              cause: closeFault,
+            },
+          ]),
+    ];
+    expect("warnings" in result && result.warnings).toStrictEqual(warnings);
+    for (const [index, warning] of warnings.entries())
+      expect("warnings" in result && result.warnings?.[index]?.cause).toBe(warning.cause);
+    expect(trace).toEqual(
+      scenario === "close" && !directoryFaults?.syncLimited
+        ? ["rename", "sync", "sync fulfilled", "close"]
+        : ["rename", "sync", "close"],
+    );
+    if (directoryFaults?.syncLimited)
+      expect(result).toMatchObject({
+        directorySyncLimitations: expect.arrayContaining([{ path: directory, code: "EPERM" }]),
+      });
+    expect(await actual.readFile(archivePath)).toEqual(journalBytes);
+    await expect(actual.stat(journalPath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await image.hashes(image.targets)).toEqual(image.originals);
+    await image.verifyCleanup();
+  },
+);
 
 test("keeps a foreign scratch occupant and reports cleanup beside the primary failure", async () => {
   const image = await setup();
   const journalPath = await image.interrupt(1);
-  const cause = fault("EIO");
+  const cause = ioError("EIO");
   let foreignPath = "";
   hooks.rename.mockImplementation(async (source: string) => {
     foreignPath = source;
@@ -398,7 +448,7 @@ test("keeps a foreign scratch occupant and reports cleanup beside the primary fa
 
 test("clean-stage disk exhaustion preserves the target set", async () => {
   const image = await setup();
-  hooks.mkdtemp.mockRejectedValue(fault("ENOSPC"));
+  hooks.mkdtemp.mockRejectedValue(ioError("ENOSPC"));
   expect(await image.install()).toMatchObject({
     reason: "stage-failed",
     cause: { code: "ENOSPC" },
@@ -441,7 +491,8 @@ windows("records tolerated EPERM from recovery directory sync", async () => {
   await image.interrupt(1);
   hooks.open.mockImplementation(async (path: string, mode: string) => {
     const file = await actual.open(path, mode);
-    if ((await file.stat()).isDirectory()) vi.spyOn(file, "sync").mockRejectedValue(fault("EPERM"));
+    if ((await file.stat()).isDirectory())
+      vi.spyOn(file, "sync").mockRejectedValue(ioError("EPERM"));
     return file;
   });
   expect(await image.install()).toMatchObject({
@@ -489,7 +540,7 @@ test.each([
   const image = await setup();
   const journalPath = await image.interrupt(1);
   const path = join(dirname(journalPath), "backup-app.asar");
-  const cause = fault(code ?? "");
+  const cause = ioError(code ?? "");
   hooks.open.mockImplementation((candidate: string) => {
     if (candidate === path) throw cause;
   });
@@ -681,7 +732,7 @@ test.each([
 ] as const)("review 2 cleanup classifies rmdir %s", async (code, reason) => {
   const image = await setup();
   const journalPath = await image.interrupt(1);
-  const cause = fault(code);
+  const cause = ioError(code);
   hooks.rmdir.mockRejectedValue(cause);
   expect(await image.install()).toMatchObject({ reason, operation: "rmdir", cause, journalPath });
   expect(await actual.readFile(journalPath)).toBeDefined();
@@ -693,7 +744,7 @@ test.each([false, true])(
   async (earlierRefusal) => {
     const image = await setup();
     const journalPath = await image.interrupt(1);
-    const cause = fault("ENOENT");
+    const cause = ioError("ENOENT");
     let scratch = "";
     let failGuard = false;
     hooks.mkdtemp.mockImplementation(async (prefix: string) => {
@@ -778,8 +829,8 @@ test.each([
   if (problem === "invalid UTF-8") await actual.writeFile(path, Buffer.from([0xff]));
   if (problem === "malformed") await actual.writeFile(path, "{");
   if (problem === "schema") await actual.writeFile(path, "{}");
-  const closeCause = fault("EIO");
-  const readCause = fault("EIO");
+  const closeCause = ioError("EIO");
+  const readCause = ioError("EIO");
   hooks.open.mockImplementation(async (candidate: string, mode: string) => {
     const handle = await actual.open(candidate, mode);
     if (candidate !== path || mode !== "r") return handle;
@@ -823,7 +874,7 @@ test("review journal-path note carries the discovered journal on receipt inspect
   const image = await setup();
   const journalPath = await image.interrupt(1);
   const path = join(dirname(journalPath), "receipt.json");
-  const cause = fault("EACCES");
+  const cause = ioError("EACCES");
   hooks.lstat.mockImplementation((candidate: string) => {
     if (candidate === path) throw cause;
   });

@@ -8,21 +8,22 @@ import {
   packedPaths,
   workerEntryPath,
 } from "../release/binding-catalog.ts";
+import { readAsar, readPackedBindings, sha256 } from "../release/binding-sources.ts";
+import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import {
   checkValue,
+  detail,
   InputMismatch,
-  readAsar,
-  readPackedBindings,
-  sha256,
-} from "../release/binding-sources.ts";
-import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+  type rawFileDiagnostic,
+  refusal,
+} from "../shared/install-errors.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
   StageFileError,
   type stageDirectory,
 } from "../transaction/install-transaction.ts";
-import { detail, pathKey, realpath, refusal } from "../transaction/installer-lock.ts";
+import { pathKey, realpath } from "../transaction/installer-lock.ts";
 
 const edits = [
   ["main-game-window", "/* geomodkit-stage-main */"],
@@ -76,7 +77,7 @@ export async function stagePackedArchive(
     operation,
     cause: error instanceof StageFileError ? error.cause : error,
   });
-  const closeFailures: { operation: string; path: string; cause: unknown }[] = [];
+  const closeFailures: rawFileDiagnostic[] = [];
   async function close(handle: Awaited<ReturnType<typeof open>>, operation: string, path: string) {
     try {
       await handle.close();

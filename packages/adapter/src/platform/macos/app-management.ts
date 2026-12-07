@@ -1,4 +1,4 @@
-import { detail, errorCode, refusal } from "../../transaction/installer-lock.ts";
+import { detail, errorCode, refusal } from "../../shared/install-errors.ts";
 
 export const appManagementHint =
   "If macOS blocks the rerun, grant App Management in System Settings → Privacy & Security to the app running the CLI (such as Terminal or iTerm), then rerun install.";

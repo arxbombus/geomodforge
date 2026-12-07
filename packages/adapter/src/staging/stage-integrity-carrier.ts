@@ -3,15 +3,23 @@ import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { readPe } from "../integrity/pe-integrity.ts";
-import { checkValue, InputMismatch, readRange } from "../release/binding-sources.ts";
+import { readRange } from "../release/binding-sources.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+import {
+  checkValue,
+  detail,
+  errorCode,
+  InputMismatch,
+  type rawFileDiagnostic,
+  refusal,
+} from "../shared/install-errors.ts";
 import {
   type checkedTarget,
   StageDirectoryError,
   StageFileError,
   type stageDirectory,
 } from "../transaction/install-transaction.ts";
-import { detail, errorCode, pathKey, realpath, refusal } from "../transaction/installer-lock.ts";
+import { pathKey, realpath } from "../transaction/installer-lock.ts";
 
 const chunkSize = 1024 * 1024;
 const digestLength = 64;
@@ -43,7 +51,7 @@ export async function stageIntegrityCarrier(
   const stagedPath = join(stageDir.path, name);
   let operation = "validate staged header digest";
   let path = executable;
-  const closeFailures: { operation: string; path: string; cause: unknown }[] = [];
+  const closeFailures: rawFileDiagnostic[] = [];
 
   async function close(handle: FileHandle, operation: string, path: string) {
     try {

@@ -9,12 +9,13 @@ import { getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
 import { inspectGameState } from "../../src/platform/windows/game-state.ts";
 import { workerEntryPath } from "../../src/release/binding-catalog.ts";
+import { InputChanged, refusal } from "../../src/shared/install-errors.ts";
 import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
-import { refusal } from "../../src/transaction/installer-lock.ts";
 import { publishInstallTransaction } from "../../src/transaction/publish-install-transaction.ts";
 import { prepareInstallTransaction } from "../../src/transaction/rollback-journal.ts";
 import { locate } from "../integrity/fixtures/inspect-integrity.ts";
 import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
+import { injectSyncCloseFaults, ioError } from "./directory-sync-faults.ts";
 
 const hooks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -221,29 +222,42 @@ windows(
   20000,
 );
 
-function ioError(code: string) {
-  return Object.assign(new Error(code), { code });
-}
-
 test("retains all journal dependencies when the post-publication directory flush fails", async () => {
   const data = await setup();
-  let published = false;
+  let directory = "";
+  const trace: string[] = [];
+  const syncFault = ioError("EIO");
+  const closeFault = new Error("journal directory close");
   hooks.rename.mockImplementation(async (from: string, to: string) => {
     await actual.rename(from, to);
-    published = true;
-  });
-  hooks.open.mockImplementation((path: string) => {
-    if (published && basename(path).startsWith(".geomodkit-transaction-")) {
-      return {
-        sync: async () => {
-          throw ioError("EIO");
-        },
-        close: async () => {},
-      };
+    if (basename(to) === "journal.json") {
+      directory = dirname(to);
+      trace.push("rename");
     }
   });
+  hooks.open.mockImplementation(async (path: string, flags: string) => {
+    const file = await actual.open(path, flags);
+    if (path === directory && flags === "r") {
+      injectSyncCloseFaults(file, trace, { sync: syncFault, close: closeFault });
+    }
+    return file;
+  });
   const outcome = await data.prepare();
-  expect(outcome).toMatchObject({ reason: "stage-failed", operation: "sync directory" });
+  expect(trace).toEqual(["rename", "sync", "close"]);
+  expect(outcome).toMatchObject({
+    reason: "stage-failed",
+    operation: "sync directory",
+    path: directory,
+  });
+  expect("cause" in outcome && outcome.cause).toBe(syncFault);
+  expect("closeFailures" in outcome && outcome.closeFailures).toStrictEqual([
+    { operation: "close file", path: directory, cause: closeFault },
+  ]);
+  expect(
+    "closeFailures" in outcome &&
+      Array.isArray(outcome.closeFailures) &&
+      outcome.closeFailures[0]?.cause,
+  ).toBe(closeFault);
   await data.verifyLock();
   if (!("journalPath" in outcome) || !outcome.journalPath) throw new Error(JSON.stringify(outcome));
   await verifyPublished(data, outcome.journalPath);
@@ -463,12 +477,25 @@ test.each(["ENOSPC", "growth", "ENOENT", "ENOTDIR"] as const)(
     } else if (fault === "growth") {
       expect(oversizedProbe).toBe(true);
       expect(written).toBe(data.profile.executable.sizeBytes);
-      expect(outcome).toMatchObject({ reason: "input-changed", path: sourcePath });
+      const message = "Original bytes differ from the release profile.";
+      expect(outcome).toMatchObject({
+        status: "refused",
+        reason: "input-changed",
+        path: sourcePath,
+        operation: "verify file snapshot",
+        detail: message,
+      });
+      const drift = "cause" in outcome && outcome.cause;
+      expect(drift).toBeInstanceOf(InputChanged);
+      expect(drift).toHaveProperty("message", message);
+      expect(drift).not.toHaveProperty("cause");
     } else {
       expect(outcome).toMatchObject({
         reason: "input-changed",
+        status: "refused",
         operation: "read verified file",
         path: sourcePath,
+        detail: cause.message,
       });
       expect("cause" in outcome && outcome.cause).toBe(cause);
     }
@@ -558,6 +585,7 @@ test.each([
   ["final running", 3, "game-running"],
   ["original drift", 0, "input-changed"],
   ["redirected target", 0, "input-changed"],
+  ["required worker open drift", 0, "input-changed"],
   ["staged digest drift", 1, "input-changed"],
   ["installed drift", 3, "input-changed"],
   ["asar rename", 1, "publish-failed"],
@@ -573,11 +601,14 @@ test.each([
   ["receipt temp removed", 3, "input-changed"],
   ["receipt temp replaced", 3, "input-changed"],
   ["receipt stat after handoff", 3, "publish-failed"],
+  ["receipt write, close and unlink", 3, "publish-failed"],
   ["receipt write", 3, "publish-failed"],
   ["receipt sync", 3, "publish-failed"],
   ["receipt rename", 3, "publish-failed"],
   ["receipt collision", 3, "input-changed"],
   ["post-commit sync", 3, "installed"],
+  ["post-commit sync and close", 3, "installed"],
+  ["post-commit close", 3, "installed"],
   ["lock release", 3, "lock-release-failed"],
 ] as const)("publishes with %s", async (fault, prefix, expected, directoryCode?: string) => {
   const { root, paths, profile, inputs, originals, lockDirectory } = await setup(false);
@@ -594,6 +625,13 @@ test.each([
   let transaction = "";
   let preparedBytes: Buffer | undefined;
   let committed = false;
+  const postCommit = fault.startsWith("post-commit ");
+  const postCommitTrace: string[] = [];
+  let directoryFaults: ReturnType<typeof injectSyncCloseFaults> | undefined;
+  const receiptTrace: string[] = [];
+  const unlinkFault = new Error("receipt unlink fault");
+  const workerOpenFault = ioError("ENOENT");
+  let workerOpenAttempts = 0;
   let samples = 0;
   let injectedPath: string | undefined;
   let closeAttempts = 0;
@@ -623,6 +661,7 @@ test.each([
       stagedHashes.set(destination, hash(await actual.readFile(source)));
       await actual.rename(source, destination);
       if (fault === "staged digest drift" && destination === worker) {
+        expect(swaps).toEqual([worker]);
         const journal: record = JSON.parse(
           await actual.readFile(join(transaction, "journal.json"), "utf8"),
         );
@@ -677,6 +716,7 @@ test.each([
     if (fault === "receipt rename") await failPath(destination);
     await actual.rename(source, destination);
     committed = true;
+    if (postCommit) postCommitTrace.push("rename");
     events.push("receipt");
   });
 
@@ -684,6 +724,15 @@ test.each([
     if (path === transaction && !committed) events.push("verify transaction directory");
   });
   hooks.open.mockImplementation(async (path: string, flags: string) => {
+    if (
+      fault === "required worker open drift" &&
+      preparedBytes &&
+      path === worker &&
+      flags === "r"
+    ) {
+      workerOpenAttempts++;
+      throw workerOpenFault;
+    }
     const file = await actual.open(path, flags);
     if (path === join(transaction, "journal.json") && flags === "r") {
       events.push("read journal");
@@ -703,6 +752,7 @@ test.each([
         [
           "receipt stat",
           "receipt write",
+          "receipt write, close and unlink",
           "receipt temp removed",
           "receipt temp replaced",
           "receipt stat after handoff",
@@ -712,6 +762,7 @@ test.each([
         file.close = async () => {
           closeAttempts++;
           await close();
+          if (fault.startsWith("receipt write")) receiptTrace.push("close");
           throw secondary;
         };
       }
@@ -750,20 +801,33 @@ test.each([
           return snapshot;
         }) as typeof file.stat;
       }
-      if (fault === "receipt write") file.writeFile = () => failPath(path);
+      if (fault.startsWith("receipt write"))
+        file.writeFile = () => {
+          receiptTrace.push("write");
+          return failPath(path);
+        };
       if (fault === "receipt sync") file.sync = () => failPath(path);
       if (fault === "receipt collision")
         await actual.writeFile(join(transaction, "receipt.json"), "foreign");
     }
-    if (
-      flags === "r" &&
-      ((fault === "asar sync" && swaps.length === 2 && path === dirname(asar)) ||
-        (fault === "post-commit sync" && committed && path === transaction))
-    ) {
+    if (flags === "r" && fault === "asar sync" && swaps.length === 2 && path === dirname(asar)) {
       file.sync = () => failPath(path);
+    }
+    if (flags === "r" && postCommit && committed && path === transaction) {
+      directoryFaults = injectSyncCloseFaults(file, postCommitTrace, {
+        sync: fault === "post-commit close" ? undefined : injected,
+        close: fault === "post-commit sync" ? undefined : secondary,
+      });
     }
     return file;
   });
+  if (fault.startsWith("receipt write")) {
+    hooks.unlink.mockImplementation((path: string) => {
+      if (path !== join(transaction, "receipt.json.tmp")) return;
+      receiptTrace.push("unlink");
+      if (fault === "receipt write, close and unlink") return Promise.reject(unlinkFault);
+    });
+  }
   if (fault === "lock release") {
     hooks.unlink.mockImplementation((path: string) =>
       dirname(path) === lockDirectory ? failPath(path) : undefined,
@@ -936,10 +1000,67 @@ test.each([
       expect(await actual.readFile(temp)).toEqual(drift);
     }
   }
-  if (fault === "post-commit sync")
+  if (fault.startsWith("receipt write")) {
+    const temp = join(transaction, "receipt.json.tmp");
+    expect(receiptTrace).toEqual(["write", "close", "unlink"]);
+    expect("cause" in result && result.cause).toBe(injected);
+    expect("closeFailures" in result && result.closeFailures).toStrictEqual([
+      { operation: "close file", path: temp, cause: secondary },
+    ]);
+    expect("closeFailures" in result && result.closeFailures?.[0]?.cause).toBe(secondary);
+    if (fault === "receipt write, close and unlink") {
+      expect(result).toMatchObject({ operation: "write receipt", path: temp });
+      expect("cleanupFailures" in result && result.cleanupFailures).toStrictEqual([
+        { operation: "unlink receipt temporary file", path: temp, cause: unlinkFault },
+      ]);
+      expect("cleanupFailures" in result && result.cleanupFailures?.[0]?.cause).toBe(unlinkFault);
+      expect(await actual.readFile(temp)).toEqual(Buffer.alloc(0));
+    }
+  }
+  if (postCommit) {
+    expect(result).toMatchObject({ status: "installed", receiptPath, journalPath });
+    const warnings = [
+      ...(fault === "post-commit close"
+        ? []
+        : [{ operation: "sync directory", path: transaction, cause: injected }]),
+      ...(fault === "post-commit sync"
+        ? []
+        : [{ operation: "close file", path: transaction, cause: secondary }]),
+    ];
+    expect("warnings" in result && result.warnings).toStrictEqual(warnings);
+    for (const [index, warning] of warnings.entries())
+      expect("warnings" in result && result.warnings?.[index]?.cause).toBe(warning.cause);
+    expect(postCommitTrace).toEqual(
+      fault === "post-commit close" && !directoryFaults?.syncLimited
+        ? ["rename", "sync", "sync fulfilled", "close"]
+        : ["rename", "sync", "close"],
+    );
+    if (directoryFaults?.syncLimited)
+      expect(result).toMatchObject({
+        directorySyncLimitations: expect.arrayContaining([{ path: transaction, code: "EPERM" }]),
+      });
+  }
+  if (fault === "staged digest drift") {
+    const message = "File bytes or permissions changed.";
     expect(result).toMatchObject({
-      warnings: [{ operation: "sync directory", path: transaction, cause: injected }],
+      operation: "verify file digest",
+      path: injectedPath,
+      role: "asar",
+      detail: message,
     });
-  if (fault === "staged digest drift")
-    expect(result).toMatchObject({ operation: "verify file digest", path: injectedPath });
+    const cause = "cause" in result && result.cause;
+    expect(cause).toBeInstanceOf(InputChanged);
+    expect(cause).toHaveProperty("message", message);
+    expect(cause).not.toHaveProperty("cause");
+  }
+  if (fault === "required worker open drift") {
+    expect(workerOpenAttempts).toBe(1);
+    expect(result).toMatchObject({
+      operation: "open verified file",
+      path: worker,
+      role: "worker",
+      detail: workerOpenFault.message,
+    });
+    expect("cause" in result && result.cause).toBe(workerOpenFault);
+  }
 });

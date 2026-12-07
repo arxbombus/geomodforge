@@ -1,10 +1,11 @@
-﻿import { createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { bindingCatalog, workerEntryPath } from "../../src/release/binding-catalog.ts";
-import { InputMismatch, readWorker } from "../../src/release/binding-sources.ts";
+import { readWorker } from "../../src/release/binding-sources.ts";
+import { InputMismatch } from "../../src/shared/install-errors.ts";
 import { stageLooseWorker } from "../../src/staging/stage-loose-worker.ts";
 import { workerStagePayload } from "../../src/staging/worker-stage-payload.ts";
 import {

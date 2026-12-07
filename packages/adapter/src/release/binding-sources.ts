@@ -3,6 +3,13 @@ import { type FileHandle, open } from "node:fs/promises";
 import { join } from "node:path";
 import { TextDecoder } from "node:util";
 import {
+  ContextualError,
+  checkValue,
+  detail,
+  type rawFileDiagnostic,
+} from "../shared/install-errors.ts";
+import { settle } from "../shared/settle.ts";
+import {
   type BindingSource,
   looseWorkerPath,
   packedPaths,
@@ -45,21 +52,6 @@ function entryAt(header: AsarEntry, path: string): AsarEntry {
   }
   if (!entry || typeof entry !== "object") throw new Error(`missing ASAR entry ${path}`);
   return entry;
-}
-
-export class InputMismatch extends Error {
-  readonly expected: string | number;
-  readonly observed: string | number;
-
-  constructor(expected: string | number, observed: string | number, label: string) {
-    super(`${label} mismatch`);
-    this.expected = expected;
-    this.observed = observed;
-  }
-}
-
-export function checkValue(expected: string | number, observed: string | number, label: string) {
-  if (expected !== observed) throw new InputMismatch(expected, observed, label);
 }
 
 export async function readAsar(archive: FileHandle, size: number) {
@@ -146,19 +138,41 @@ async function readSource<T>(
   path: string,
   read: (file: FileHandle) => Promise<T>,
 ): Promise<T> {
-  try {
-    const file = await open(join(root, path), "r");
-    try {
-      return await read(file);
-    } finally {
-      await file.close();
-    }
-  } catch (cause) {
-    throw new Error(
-      `Read error for ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
+  const joinedPath = join(root, path);
+  function readError(
+    operation: "open" | "read" | "close",
+    cause: unknown,
+    secondary?: readonly rawFileDiagnostic[],
+  ) {
+    return new ContextualError(
+      operation,
+      joinedPath,
+      `Read error for ${path}: ${detail(cause)}`,
+      cause,
+      secondary,
     );
   }
+
+  let file: FileHandle;
+  try {
+    file = await open(joinedPath, "r");
+  } catch (cause) {
+    throw readError("open", cause);
+  }
+
+  const { outcome, failures } = await settle(
+    () => read(file),
+    [{ operation: "close", path: joinedPath, run: () => file.close() }],
+  );
+  const closeFailure = failures[0];
+  if (closeFailure) {
+    const { cause } = closeFailure;
+    const secondary =
+      "error" in outcome ? [{ operation: "read", path: joinedPath, cause: outcome.error }] : [];
+    throw readError("close", cause, secondary);
+  }
+  if ("value" in outcome) return outcome.value;
+  throw readError("read", outcome.error);
 }
 
 export async function readBindingSources(gameRoot: string, profile: releaseProfile) {
