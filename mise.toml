@@ -62,8 +62,7 @@ run = "pnpm run check"
 
 [tasks."check:docs"]
 description = "Check documentation character counts"
-shell = "bash -c"
-run = "sh scripts/check-docs.sh"
+run = "pnpm exec node scripts/check-docs.mjs"
 
 [tasks."check:all"]
 description = "Run tooling checks, package type-checking, and all tests"
