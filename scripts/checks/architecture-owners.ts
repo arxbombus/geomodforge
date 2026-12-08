@@ -52,9 +52,20 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "release/index": ["composition"],
   "asar-source/index": ["composition", "archive"],
   "asar-source/archive": ["effect"],
+  "repository/select-specimen": ["composition", "selection", "paths", "inventory"],
+  "repository/selection": ["composition", "paths", "inventory"],
+  "repository/paths": ["effect"],
+  "repository/inventory": ["effect", "paths"],
   "repository/check-architecture": ["composition", "architecture-graph", "architecture-owners"],
   "repository/architecture-graph": ["policy", "architecture-owners"],
   "repository/architecture-owners": ["model"],
+};
+
+// Each script directory owns only its own groups, so a file name cannot borrow another
+// directory's layer, targets or access.
+const scriptGroups = {
+  qualification: ["select-specimen", "selection", "paths", "inventory"],
+  checks: ["check-architecture", "architecture-graph", "architecture-owners"],
 };
 
 export const libraryPrefix = "@geoplanetical-modkit/";
@@ -173,7 +184,19 @@ export function identifyOwner(path: string): owner | undefined {
         : (segments[0] ?? "");
   if (pkg === "repository") {
     if (!path.startsWith("scripts/") && !/^[^/]+\.config\./.test(path)) return undefined;
-    if (!path.startsWith("scripts/checks/"))
+    if (path === "scripts/qualification/select-specimen.test.ts") {
+      return {
+        package: pkg,
+        group: "qualification-test",
+        kind: "test",
+        layer: "composition",
+        targets: ["selection", "paths", "inventory"],
+        external: [{ ...rootDevelopment, spellings: ["vitest"] }],
+      };
+    }
+    if (path.startsWith("scripts/qualification/")) {
+      group = path.slice("scripts/qualification/".length).replace(/\.ts$/, "");
+    } else if (!path.startsWith("scripts/checks/"))
       return {
         package: pkg,
         group: "tooling",
@@ -193,7 +216,10 @@ export function identifyOwner(path: string): owner | undefined {
         targets: ["check-architecture", "architecture-graph", "architecture-owners"],
       };
     }
-    group = path.slice("scripts/checks/".length).replace(/\.ts$/, "");
+    if (path.startsWith("scripts/checks/"))
+      group = path.slice("scripts/checks/".length).replace(/\.ts$/, "");
+    const directory = path.startsWith("scripts/qualification/") ? "qualification" : "checks";
+    if (!scriptGroups[directory].includes(group)) return undefined;
   }
   if (singletonGroups.has(group) && relative !== `${group}.ts`) return undefined;
   const row = groups[`${pkg}/${group}`];

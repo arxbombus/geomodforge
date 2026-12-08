@@ -38,6 +38,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@electron/asar": "4.3.4",
+    "@geoplanetical-modkit/contracts": "workspace:*",
     "@types/node": "24.19.4",
     "tsdown": "0.23.8",
     "typescript": "7.0.2",

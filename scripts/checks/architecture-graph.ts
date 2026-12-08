@@ -16,6 +16,9 @@ export type edge = {
 const rank = { model: 0, policy: 1, effect: 1, composition: 2 };
 
 function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: string): boolean {
+  if (source.package === "repository" && source.group === "selection") {
+    return target.package === "contracts" && typeOnly;
+  }
   if (source.kind === "consumer") return true;
   if (!workspaceTargets[source.package]?.includes(target.package)) return false;
   if (target.package === "asar-source") {
@@ -44,7 +47,7 @@ function directRules(edge: edge, manifests: ReadonlyMap<string, manifest>): stri
       : ["workspace-dependency"];
   }
   if (source.kind === "test") {
-    if (source.group === "checks-test" && !source.targets.includes(target.group)) return ["group"];
+    if (source.package === "repository" && !source.targets.includes(target.group)) return ["group"];
     return [];
   }
   if (target.kind === "test" || target.kind === "metadata") return ["private-consumer"];
@@ -150,6 +153,23 @@ function hostAllowed(edge: edge, manifests: ReadonlyMap<string, manifest>): bool
       (["node:buffer", "node:crypto", "node:util"].includes(spelling) ||
         (spelling === "node:fs/promises" && typeOnly))
     );
+  }
+  if (builtin && source.package === "repository") {
+    const qualificationBuiltins: Record<string, string[]> = {
+      "select-specimen": ["node:child_process", "node:fs/promises", "node:path", "node:util"],
+      selection: ["node:path"],
+      paths: ["node:fs/promises", "node:os", "node:path"],
+      inventory: ["node:crypto", "node:fs", "node:fs/promises", "node:path"],
+      "qualification-test": [
+        "node:child_process",
+        "node:crypto",
+        "node:fs/promises",
+        "node:os",
+        "node:path",
+      ],
+    };
+    const allowed = qualificationBuiltins[source.group];
+    if (allowed) return allowed.includes(spelling);
   }
   if (builtin) return source.node === true;
   const pkg = externalName(spelling);

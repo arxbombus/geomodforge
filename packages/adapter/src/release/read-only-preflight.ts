@@ -6,6 +6,7 @@ import { readPe } from "../integrity/pe-integrity.ts";
 import { CodeSignatureError, checkCodeSignature } from "../platform/macos/code-signature.ts";
 import { findInterruptedProbe } from "../platform/macos/interrupted-probe.ts";
 import { verifyArm64MachO } from "../platform/macos/mach-o.ts";
+import { macRelease } from "../platform/macos/release-profile.ts";
 import { checkValue, detail, InputMismatch } from "../shared/install-errors.ts";
 import { type BindingRange, looseWorkerPath, matchBindings } from "./binding-catalog.ts";
 import {
@@ -16,6 +17,7 @@ import {
   readRange,
   readWorker,
   sha256,
+  verifyArchiveIdentity,
 } from "./binding-sources.ts";
 import { installRoles, rolePin } from "./install-roles.ts";
 import { type releaseProfile, supportedRelease } from "./release-profile.ts";
@@ -134,6 +136,41 @@ export async function classifyWithProfile(
   profile: releaseProfile,
   snapshots?: Map<string, BigIntStats>,
 ): Promise<PreflightResult> {
+  const result = await scan(inputs, profile, snapshots);
+  if ("build" in result) throw new Error("unexpected baseline");
+  return result;
+}
+
+export async function verifyMacBaseline(
+  inputs: Inputs,
+  profile: releaseProfile = macRelease,
+  signature = checkCodeSignature,
+) {
+  const result = await scan(inputs, profile, undefined, signature);
+  if ("build" in result) return result;
+  return { reason: result.status === "refused" ? result.reason : "malformed-input" };
+}
+
+type MacBaseline = {
+  build: {
+    keyVersion: 1;
+    gameVersion: string;
+    store: { kind: "steam"; appId: string; buildId: string };
+    target: { platform: string; arch: string };
+    pristine: Record<
+      "asar" | "worker" | "executable" | "plist" | "seal",
+      { sizeBytes: number; sha256: string }
+    >;
+  };
+  asarHeaderSha256: string;
+};
+
+async function scan(
+  inputs: Inputs,
+  profile: releaseProfile,
+  snapshots?: Map<string, BigIntStats>,
+  baselineSignature?: typeof checkCodeSignature,
+): Promise<PreflightResult | MacBaseline> {
   let path = resolve(inputs.manifestPath);
   let mismatch: Reason = "unsupported-identity";
   const root = resolve(inputs.gameRoot);
@@ -164,6 +201,7 @@ export async function classifyWithProfile(
   }
 
   try {
+    if (baselineSignature && !profile.bundle) throw new Error("missing bundle profile");
     const manifest = await input(path);
     const { appId, buildId } = await verifyPinnedManifest(
       manifest.file,
@@ -238,7 +276,34 @@ export async function classifyWithProfile(
             "Possible interrupted installer writability probe. Stop all installers, then remove this entry only if you confirm it came from the interrupted installer. Otherwise use Steam Verify integrity to restore the bundle. Rerun install afterward.",
         };
       }
-      await checkCodeSignature(path);
+      await (baselineSignature ?? checkCodeSignature)(path);
+      if (baselineSignature) {
+        path = archivePath;
+        mismatch = "integrity-mismatch";
+        verifyArchiveIdentity(asar, profile);
+        mismatch = "input-changed";
+        for (const verify of verifyUnchanged) await verify();
+        const pin = ({ sizeBytes, sha256 }: { sizeBytes: number; sha256: string }) => ({
+          sizeBytes,
+          sha256,
+        });
+        return {
+          build: {
+            keyVersion: 1,
+            gameVersion: pkg.version,
+            store: { kind: "steam", appId, buildId },
+            target: { platform: profile.platform, arch: profile.arch },
+            pristine: {
+              asar: pin(profile.asar),
+              worker: pin(profile.looseWorker),
+              executable: pin(profile.executable),
+              plist: pin(profile.bundle.plist),
+              seal: pin(profile.bundle.seal),
+            },
+          },
+          asarHeaderSha256: asar.headerDigest,
+        };
+      }
     }
     path = archivePath;
     const sources = await readPackedBindings(asar, profile);

@@ -7,5 +7,9 @@
     "types": ["node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["packages/*/tests/**/*.ts", "scripts/checks/check-architecture.test.ts"]
+  "include": [
+    "packages/*/tests/**/*.ts",
+    "scripts/checks/check-architecture.test.ts",
+    "scripts/qualification/select-specimen.test.ts"
+  ]
 }

@@ -11,6 +11,7 @@
     "**/dist/**",
     "**/.cache/**",
     "scripts/playground/**",
-    "scripts/checks/check-architecture.test.ts"
+    "scripts/checks/check-architecture.test.ts",
+    "scripts/qualification/select-specimen.test.ts"
   ]
 }

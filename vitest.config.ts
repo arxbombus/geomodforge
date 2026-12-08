@@ -9,7 +9,11 @@ export default defineConfig({
         extends: true,
         test: {
           name: "source",
-          include: ["packages/*/tests/**/*.test.ts", "scripts/checks/check-architecture.test.ts"],
+          include: [
+            "packages/*/tests/**/*.test.ts",
+            "scripts/checks/check-architecture.test.ts",
+            "scripts/qualification/select-specimen.test.ts",
+          ],
           exclude: [...configDefaults.exclude, "packages/*/tests/package-contract/**"],
         },
       },

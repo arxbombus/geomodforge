@@ -23,9 +23,11 @@ run = "pnpm run format"
 run = "pnpm run build"
 
 [tasks.typecheck]
+depends = ["build"]
 run = "pnpm run typecheck"
 
 [tasks."typecheck:tooling"]
+depends = ["build"]
 run = "pnpm run typecheck:tooling"
 
 [tasks."typecheck:sdk"]
@@ -68,6 +70,7 @@ run = "pnpm run test:watch:fast"
 
 [tasks.check]
 description = "Lint and type-check the development tooling"
+depends = ["build"]
 run = "pnpm run check"
 
 [tasks."check:architecture"]

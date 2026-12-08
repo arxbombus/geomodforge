@@ -569,3 +569,54 @@ test("SDK allows type-only web imports from its production dependency", () => {
     },
   );
 });
+
+test("qualification tooling may use only the contracts root type and its assigned groups", () => {
+  const contracts = "@geoplanetical-modkit/contracts";
+  const selection = "scripts/qualification/selection.ts";
+  withTree(
+    {
+      "package.json": JSON.stringify({
+        name: "fixture",
+        devDependencies: { [contracts]: "workspace:*" },
+      }),
+      "packages/contracts/package.json": library("contracts"),
+      "packages/contracts/src/index.ts": "export type gameBuildKey = string;",
+      "packages/adapter/package.json": '{"name":"@geoplanetical-modkit/adapter"}',
+      "packages/adapter/src/release/read-only-preflight.ts": "export {};",
+      "scripts/check-preflight.ts": "export {};",
+      [selection]: [
+        `import type { gameBuildKey } from "${contracts}";`,
+        `import "${contracts}";`,
+        `import type { gameBuildKey as deep } from "${contracts}/build";`,
+        'import "../check-preflight.ts";',
+        'import "../../packages/adapter/src/release/read-only-preflight.ts";',
+      ].join("\n"),
+    },
+    (root) => {
+      expect(scanArchitecture(root).findings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: selection, line: 2, rule: "workspace-dependency" }),
+          expect.objectContaining({ path: selection, line: 3, rule: "foreign-private" }),
+          expect.objectContaining({ path: selection, line: 4, rule: "group" }),
+          expect.objectContaining({ path: selection, line: 5, rule: "foreign-private" }),
+        ]),
+      );
+      expect(scanArchitecture(root).findings).not.toContainEqual(
+        expect.objectContaining({ path: selection, line: 1 }),
+      );
+    },
+  );
+});
+
+test("script groups are owned only in their own directory", () => {
+  const swapped = ["scripts/checks/selection.ts", "scripts/qualification/architecture-graph.ts"];
+  expect(swapped.map(identifyOwner)).toEqual([undefined, undefined]);
+  expect(identifyOwner("scripts/qualification/selection.ts")?.group).toBe("selection");
+  expect(identifyOwner("scripts/checks/architecture-graph.ts")?.group).toBe("architecture-graph");
+  withTree(Object.fromEntries(swapped.map((path) => [path, "export {};"])), (root) => {
+    expect(scanArchitecture(root)).toEqual({
+      status: 1,
+      findings: swapped.map((path) => ({ path, line: 1, target: path, rule: "unowned" })),
+    });
+  });
+});

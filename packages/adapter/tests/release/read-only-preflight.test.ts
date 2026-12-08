@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { CodeSignatureError } from "../../src/platform/macos/code-signature.ts";
 import { packedPaths } from "../../src/release/binding-catalog.ts";
-import { classifyPreflight, classifyWithProfile } from "../../src/release/read-only-preflight.ts";
+import {
+  classifyPreflight,
+  classifyWithProfile,
+  verifyMacBaseline,
+} from "../../src/release/read-only-preflight.ts";
 
 import { fixture } from "./fixtures/preflight-image.ts";
 
@@ -327,4 +332,88 @@ test("classifies headers with deep directories and deep package metadata", async
   });
   const result = await classifyWithProfile(paths, profile);
   expect(result.status).toBe("clean");
+});
+
+test("verifies a pinned Mac image independently of binding cardinality", async () => {
+  const original = await inputs();
+  const gameRoot = await realpath(original.gameRoot);
+  const paths = { gameRoot, manifestPath: join(gameRoot, "manifest.acf") };
+  const { profile: base } = await fixture(paths, { duplicate: true });
+  const bundle = "Geoplanetical.app";
+  const executable = Buffer.alloc(8);
+  executable.writeUInt32LE(0xfeedfacf);
+  executable.writeUInt32LE(0x0100000c, 4);
+  function pin(name: string, bytes: Buffer) {
+    return {
+      path: join(bundle, name),
+      sizeBytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+  }
+  const profile = {
+    ...base,
+    platform: "darwin",
+    arch: "arm64",
+    executable: { ...pin("executable", executable), peMachine: 0 },
+    asar: { ...base.asar, path: join(bundle, base.asar.path) },
+    looseWorker: { ...base.looseWorker, path: join(bundle, base.looseWorker.path) },
+    bundle: {
+      path: bundle,
+      installDirectory: "Geoplanetical",
+      plist: pin("plist", Buffer.from("P")),
+      seal: pin("seal", Buffer.from("S")),
+    },
+  } as const;
+
+  for (const [source, target] of [
+    [base.asar.path, profile.asar.path],
+    [base.looseWorker.path, profile.looseWorker.path],
+  ] as const) {
+    await mkdir(dirname(join(gameRoot, target)), { recursive: true });
+    await rename(join(gameRoot, source), join(gameRoot, target));
+  }
+  const manifest = '"AppState" { "appid" "1" "buildid" "2" "installdir" "Geoplanetical" }';
+  await writeFile(paths.manifestPath, manifest);
+  await writeFile(join(gameRoot, profile.executable.path), executable);
+  await writeFile(join(gameRoot, profile.bundle.plist.path), "P");
+  await writeFile(join(gameRoot, profile.bundle.seal.path), "S");
+  const signature = vi.fn(async () => {});
+  const verify = () => verifyMacBaseline(paths, profile, signature);
+  const fingerprint = ({ sizeBytes, sha256 }: { sizeBytes: number; sha256: string }) => ({
+    sizeBytes,
+    sha256,
+  });
+  expect(await verify()).toEqual({
+    build: {
+      keyVersion: 1,
+      gameVersion: base.gameVersion,
+      store: { kind: "steam", appId: "1", buildId: "2" },
+      target: { platform: "darwin", arch: "arm64" },
+      pristine: {
+        executable: fingerprint(profile.executable),
+        asar: fingerprint(profile.asar),
+        worker: fingerprint(profile.looseWorker),
+        plist: fingerprint(profile.bundle.plist),
+        seal: fingerprint(profile.bundle.seal),
+      },
+    },
+    asarHeaderSha256: profile.asar.headerJsonSha256,
+  });
+  expect(signature).toHaveBeenCalledWith(join(gameRoot, bundle));
+  expect(await verifyMacBaseline(paths, { ...profile, gameVersion: "9.9.9" }, signature)).toEqual({
+    reason: "unsupported-identity",
+  });
+
+  signature.mockRejectedValueOnce(
+    new CodeSignatureError("verify", join(gameRoot, bundle), { code: 1 }),
+  );
+  expect(await verify()).toEqual({ reason: "input-changed" });
+  await writeFile(paths.manifestPath, manifest.replace('"2"', '"3"'));
+  expect(await verify()).toEqual({ reason: "unsupported-identity" });
+  await writeFile(paths.manifestPath, manifest);
+  await writeFile(join(gameRoot, profile.bundle.plist.path), "X");
+  expect(await verify()).toEqual({ reason: "fingerprint-mismatch" });
+  executable.writeUInt32LE(0x01000007, 4);
+  await writeFile(join(gameRoot, profile.executable.path), executable);
+  expect(await verify()).toEqual({ reason: "unsupported-identity" });
 });

@@ -58,6 +58,14 @@ export async function readAsar(file: FileHandle, size: number, headerPin?: strin
   };
 }
 
+export function verifyArchiveIdentity(
+  archive: Awaited<ReturnType<typeof readAsar>>,
+  profile: releaseProfile,
+) {
+  checkHeaderPin(profile.asar.headerJsonSha256, archive.headerDigest);
+  archive.checkWorker(profile.looseWorker.sizeBytes);
+}
+
 export async function readPackedBindings(
   archive: Awaited<ReturnType<typeof readAsar>>,
   profile: releaseProfile,
