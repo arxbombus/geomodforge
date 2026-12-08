@@ -314,3 +314,17 @@ test.each(["clean", "mismatch"])(
     }
   },
 );
+
+test("classifies headers with deep directories and deep package metadata", async () => {
+  const depth = 100_000;
+  const tree = `${'{"files":{"d":'.repeat(depth)}{"files":{}}${"}}".repeat(depth)}`;
+  const metadata = `${"[".repeat(depth)}${"]".repeat(depth)}`;
+  const { paths, profile } = await fixture(await inputs(), {
+    transformHeader: (json) =>
+      json
+        .replace('"package.json":{', `"package.json":{"extra":${metadata},`)
+        .replace('{"files":{', `{"files":{"deep":${tree},`),
+  });
+  const result = await classifyWithProfile(paths, profile);
+  expect(result.status).toBe("clean");
+});

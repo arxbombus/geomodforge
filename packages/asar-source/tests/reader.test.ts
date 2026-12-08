@@ -185,3 +185,40 @@ test("reads at an offset above signed 32-bit range", async () => {
   expect(await reader.readPacked("x", 1)).toEqual(Buffer.from("x"));
   expect(positions).toEqual([0, 16, start]);
 });
+
+test("handles deep and wide directories and deep unknown metadata without call-stack depth", async () => {
+  const depth = 100_000;
+  const tree = `${'{"files":{"d":'.repeat(depth)}{"files":{}}${"}}".repeat(depth)}`;
+  const metadata = `${"[".repeat(depth)}${"]".repeat(depth)}`;
+  const wide = Array.from({ length: 150_000 }, (_, index) => `"w${index}":{"files":{}}`).join(",");
+  const json = `{"files":{"wide":{"files":{${wide}}},"x":{"size":2,"offset":"0","integrity":{"algorithm":"SHA256","hash":"h","blockSize":2,"blocks":["b"]},"extra":${metadata}},"deep":${tree}}}`;
+  const framed = frame(Buffer.from(json));
+  const { file } = memory(Buffer.concat([framed, Buffer.from("hi")]));
+  const reader = await readAsar(file, framed.length + 2);
+  expect(reader.entryAt("x")).toEqual({
+    size: 2,
+    offset: "0",
+    integrity: { algorithm: "SHA256", hash: "h", blockSize: 2, blocks: ["b"] },
+  });
+  expect(await reader.readPacked("x", 2)).toEqual(Buffer.from("hi"));
+});
+
+test("reports the first fault in pre-order across sibling directories", async () => {
+  const json = JSON.stringify({
+    files: {
+      a: { files: { b: { size: -1 }, c: { size: 1, offset: "x" } } },
+      d: { files: { e: null } },
+      "..": { files: {} },
+    },
+  });
+  const framed = frame(Buffer.from(json));
+  const { file } = memory(framed);
+  await expect(readAsar(file, framed.length)).rejects.toThrow("invalid packed ASAR entry a/b");
+});
+
+test("refuses an empty root component name", async () => {
+  const framed = frame(Buffer.from(JSON.stringify({ files: { "": { files: {} } } })));
+  await expect(readAsar(memory(framed).file, framed.length)).rejects.toThrow(
+    "invalid ASAR component ",
+  );
+});

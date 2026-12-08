@@ -83,6 +83,24 @@ function entryAt(header: AsarEntry, path: string): AsarEntry {
   return entry;
 }
 
+/** Own defined fields of `value` named in `keys`, copied shallowly. */
+function pick<T extends object>(value: T, keys: ReadonlyArray<keyof T>): T {
+  return Object.fromEntries(
+    keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]),
+  ) as T;
+}
+
+/** Detached copy of an entry's own metadata, without recursing into unrelated values. */
+function detach(entry: AsarEntry): AsarEntry {
+  const copy = pick(entry, ["link", "size", "offset", "unpacked"]);
+  const { integrity } = entry;
+  if (isRecord(integrity)) {
+    copy.integrity = pick(integrity, ["algorithm", "hash", "blockSize", "blocks"]);
+    if (Array.isArray(copy.integrity.blocks)) copy.integrity.blocks = [...copy.integrity.blocks];
+  }
+  return copy;
+}
+
 /** Header-only lookup of a packed member's payload range, relative to the data start. */
 function locatePacked(header: unknown, available: number, path: string, maxBytes: number) {
   const entry = entryAt(header as AsarEntry, path);
@@ -131,17 +149,24 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
   function fail(member: string, message: string): never {
     throw new MemberFault(member, message);
   }
-  function visit(value: unknown, path: string) {
+  // Iterative pre-order walk, so header depth and width cannot exhaust the call stack. Each
+  // component name is checked when its entry is visited, matching recursive fault order.
+  type Pending = { value: unknown; path: string; name?: string };
+  function visit({ value, path, name }: Pending, pending: Pending[]) {
+    if (
+      name !== undefined &&
+      (!name || name === "." || name === ".." || /[/\\]/.test(name) || name.includes("\0"))
+    )
+      fail(path, `invalid ASAR component ${name}`);
     if (!isRecord(value)) fail(path, `invalid ASAR entry ${path}`);
     const { files, link, size: length, offset, unpacked } = value;
-    if (files !== undefined || path === "") {
+    if (files !== undefined || name === undefined) {
       if (!isRecord(files) || link !== undefined || length !== undefined || offset !== undefined)
         fail(path, `invalid ASAR directory ${path}`);
-      for (const [name, child] of Object.entries(files)) {
-        const member = path ? `${path}/${name}` : name;
-        if (!name || name === "." || name === ".." || /[/\\]/.test(name) || name.includes("\0"))
-          fail(member, `invalid ASAR component ${name}`);
-        visit(child, member);
+      const children = Object.entries(files);
+      for (let index = children.length - 1; index >= 0; index--) {
+        const [name, value] = children[index] as [string, unknown];
+        pending.push({ value, path: path ? `${path}/${name}` : name, name });
       }
       return;
     }
@@ -175,9 +200,13 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
       fail(path, `out-of-file ASAR entry ${path}`);
     inventory.push({ path, kind: "packed" });
   }
+  function validate() {
+    const pending: Pending[] = [{ value: header, path: "" }];
+    for (let next = pending.pop(); next; next = pending.pop()) visit(next, pending);
+  }
 
   try {
-    visit(header, "");
+    validate();
   } catch (fault) {
     if (!(fault instanceof MemberFault)) throw fault;
     const checkPacked = (path: string, maxBytes: number) => {
@@ -190,7 +219,7 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
     dataStart,
     headerDigest,
     members: () => inventory.map((member) => ({ ...member })),
-    entryAt: (path: string) => structuredClone(entryAt(validated, path)),
+    entryAt: (path: string) => detach(entryAt(validated, path)),
     copyHeader() {
       const copy = structuredClone(validated);
       return { header: copy, entryAt: (path: string) => entryAt(copy, path) };
