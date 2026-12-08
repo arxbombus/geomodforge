@@ -1,4 +1,3 @@
-import { macMember, macRolePaths } from "@geomodforge/contracts";
+import { macMember } from "@geomodforge/contracts";
 
 export const workerEntryPath = macMember.worker;
-export const workerBundlePath = macRolePaths.worker;

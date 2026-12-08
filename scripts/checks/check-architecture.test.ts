@@ -651,3 +651,62 @@ test("script groups are owned only in their own directory", () => {
     });
   });
 });
+
+test("release composition can access contracts and its two groups", () => {
+  const root = "packages/release/src/index.ts";
+  const agreement = "packages/release/src/agreement/check.ts";
+  const image = "packages/release/src/image/encode.ts";
+  const manifests = new Map([
+    ["release", { dependencies: { "@geomodforge/contracts": "workspace:*" } }],
+  ]);
+  expect(
+    evaluateGraph(
+      [
+        witness(root, agreement),
+        witness(root, image),
+        witness(image, agreement),
+        witness(agreement, "packages/contracts/src/index.ts", {
+          canonical: true,
+          spelling: "@geomodforge/contracts",
+        }),
+      ],
+      manifests,
+    ),
+  ).toEqual([]);
+  expect(evaluateGraph([witness(agreement, image)], manifests)).toMatchObject([{ rule: "group" }]);
+  expect(
+    evaluateGraph(
+      [
+        witness(agreement, "packages/asar-source/src/index.ts", {
+          canonical: true,
+          spelling: "@geomodforge/asar-source",
+        }),
+      ],
+      manifests,
+    ),
+  ).toMatchObject([{ rule: "workspace-dependency" }]);
+});
+
+test("release policy groups allow hash and byte operations and refuse filesystem access", () => {
+  const groups = [
+    "packages/release/src/agreement/check.ts",
+    "packages/release/src/image/encode.ts",
+  ];
+  for (const path of groups) {
+    const source = identifyOwner(path);
+    if (!source) throw new Error(`Unowned fixture: ${path}`);
+    const builtin = (spelling: string): edge => ({
+      path,
+      spelling,
+      line: 1,
+      typeOnly: false,
+      builtin: true,
+      source,
+    });
+    const manifests = new Map();
+    expect(evaluateGraph([builtin("node:crypto"), builtin("node:buffer")], manifests)).toEqual([]);
+    expect(evaluateGraph([builtin("node:fs/promises")], manifests)).toMatchObject([
+      { path, target: "node:fs/promises", rule: "host" },
+    ]);
+  }
+});

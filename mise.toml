@@ -89,9 +89,12 @@ run = "pnpm run check:architecture"
 description = "Check documentation character counts"
 run = "pnpm exec node scripts/check-docs.mjs"
 
+[tasks."typecheck:release"]
+run = "pnpm run typecheck:release"
+
 [tasks."check:all"]
 description = "Run tooling checks, package type-checking, and all tests"
-depends = ["check", "typecheck:sdk", "typecheck:cli", "typecheck:contracts", "typecheck:asar-source", "typecheck:bindings", "typecheck:runtime", "typecheck:tests", "test", "check:docs"]
+depends = ["check", "typecheck:sdk", "typecheck:cli", "typecheck:contracts", "typecheck:asar-source", "typecheck:bindings", "typecheck:release", "typecheck:runtime", "typecheck:tests", "test", "check:docs"]
 
 [tasks.hooks]
 description = "Install Lefthook in the repository"

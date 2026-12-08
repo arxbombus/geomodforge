@@ -2,7 +2,9 @@ export type {
   bindingKey,
   bindingPack,
   bindingReport,
+  boundBuildReceipt,
   buildAvailability,
+  realmBuildOutput,
   realmOutputLabel,
   releaseIdentity,
   runtimeRealm,
@@ -23,10 +25,12 @@ export {
   runtimeBuildDefine,
   runtimeGlobalPrefix,
   runtimeRealms,
+  sortHelperInventory,
   workerApi,
   workerBootSuffix,
   workerPreflightApi,
 } from "./build/artifacts.js";
+export { createBindingKey } from "./build/binding-key.js";
 export type {
   bindingGroup,
   bindingHook,
@@ -40,6 +44,7 @@ export {
   bindingSlot,
   bindingSource,
 } from "./build/binding-mappings.js";
+export { canonicalJson } from "./build/canonical-json.js";
 export { capabilityId } from "./build/capability-ids.js";
 export type {
   byteFingerprint,
@@ -49,6 +54,7 @@ export type {
 export { gameArch, gamePlatform, gameStore, pristineRole } from "./build/identity.js";
 export {
   asarBasename,
+  helperMembers,
   macBuild,
   macHeader,
   macMember,
@@ -56,6 +62,16 @@ export {
   macUnpackedPrefix,
   macWorkerBasename,
 } from "./build/macos-steam-1-2-2.js";
+export {
+  releaseCode,
+  type releaseGuard,
+  type releaseImage,
+  releaseImageFilename,
+  releaseRoleOrder,
+  type releaseRoleRecord,
+} from "./build/release-image.js";
+export { bindingSlotLayout } from "./build/slot-layout.js";
+export { effectiveEditPosition, writesConflict } from "./build/write-conflict.js";
 export type { diagnostic, diagnosticCode, evidence, fact } from "./diagnostics/diagnostic.js";
 export { diagnosticSeverity, diagnosticStage, evidenceKind } from "./diagnostics/diagnostic.js";
 export type { result } from "./diagnostics/result.js";

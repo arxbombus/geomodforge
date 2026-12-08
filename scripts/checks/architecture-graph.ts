@@ -195,7 +195,7 @@ function hostAllowed(edge: edge, manifests: ReadonlyMap<string, manifest>): bool
     const allowed = qualificationBuiltins[source.group];
     if (allowed) return allowed.includes(spelling);
   }
-  if (builtin) return source.node === true;
+  if (builtin) return source.node === true || (source.node || []).includes(spelling);
   const pkg = externalName(spelling);
   return (
     source.external?.some(

@@ -11,6 +11,8 @@
   "include": [
     "packages/*/tests/**/*.ts",
     "scripts/checks/check-architecture.test.ts",
+    "scripts/release/real-image.test.ts",
+    "scripts/release/sequencer.test.ts",
     "scripts/qualification/select-specimen.test.ts"
   ]
 }

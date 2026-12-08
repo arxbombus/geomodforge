@@ -191,12 +191,18 @@ importers:
       '@electron/asar':
         specifier: 4.3.4
         version: 4.3.4
+      '@geomodforge/asar-source':
+        specifier: workspace:*
+        version: link:packages/asar-source
       '@geomodforge/bindings':
         specifier: workspace:*
         version: link:packages/bindings
       '@geomodforge/contracts':
         specifier: workspace:*
         version: link:packages/contracts
+      '@geomodforge/release':
+        specifier: workspace:*
+        version: link:packages/release
       '@solidjs/compiler':
         specifier: 2.0.3
         version: 2.0.3
@@ -261,6 +267,12 @@ importers:
         version: 0.37.3
 
   packages/contracts: {}
+
+  packages/release:
+    dependencies:
+      '@geomodforge/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/runtime:
     dependencies:

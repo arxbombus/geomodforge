@@ -9,6 +9,7 @@ import type {
   unpackedEvidence,
   workerLedgerMapping,
 } from "@geomodforge/contracts";
+import { bindingSlotLayout } from "@geomodforge/contracts";
 
 export type generationInputs = {
   build: gameBuildKey;
@@ -45,3 +46,11 @@ export type bindingTarget = {
 };
 
 export type targetReader = (bundle: string, target: bindingTarget) => Promise<observation>;
+
+export function selectorFor(
+  id: bindingSlot,
+  native: Pick<selector, "literal" | "context" | "symbol">,
+): selector {
+  const { group: _group, ...layout } = bindingSlotLayout[id];
+  return { id, ...layout, ...native };
+}

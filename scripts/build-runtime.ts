@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
@@ -15,6 +16,7 @@ import {
   type bindingPack,
   type bindingReport,
   bindingSlot,
+  canonicalJson,
   capabilityId,
   gamePageGlobal,
   mainApi,
@@ -24,6 +26,7 @@ import {
   nativePackage,
   nativePresentationKey,
   preloadApi,
+  type realmBuildOutput,
   realmId,
   type realmOutputLabel,
   rendererApi,
@@ -35,20 +38,16 @@ import {
   runtimeBuildDefine,
   runtimeGlobalPrefix,
   runtimeRealms,
+  sortHelperInventory,
   workerApi,
   workerBootSuffix,
   workerPreflightApi,
 } from "@geomodforge/contracts";
 import { build, type UserConfig } from "tsdown";
 import { createLinkage } from "../packages/runtime/build/linkage/linkage.ts";
+import { artifactFlag } from "./artifact-inputs.ts";
 import { emitWorkerLedger } from "./emit-worker-ledger.ts";
 
-const buildFlag = {
-  pack: "pack",
-  report: "report",
-  outDir: "out-dir",
-  nativeCommands: "native-commands",
-} as const;
 const nativeImport = {
   modFiles: "./mods/mod-files",
   modManifest: "./mods/mod-manifest",
@@ -113,17 +112,17 @@ async function version(name: string) {
 async function run() {
   const { values } = parseArgs({
     options: {
-      [buildFlag.pack]: { type: "string" },
-      [buildFlag.report]: { type: "string" },
-      [buildFlag.outDir]: { type: "string" },
-      [buildFlag.nativeCommands]: { type: "string" },
+      [artifactFlag.pack]: { type: "string" },
+      [artifactFlag.report]: { type: "string" },
+      [artifactFlag.outDir]: { type: "string" },
+      [artifactFlag.nativeCommands]: { type: "string" },
     },
   });
   const {
-    [buildFlag.pack]: packPath,
-    [buildFlag.report]: reportPath,
-    [buildFlag.outDir]: outDir,
-    [buildFlag.nativeCommands]: commandsPath,
+    [artifactFlag.pack]: packPath,
+    [artifactFlag.report]: reportPath,
+    [artifactFlag.outDir]: outDir,
+    [artifactFlag.nativeCommands]: commandsPath,
   } = values;
   const output = outDir ?? "packages/runtime/dist";
   const bound = packPath !== undefined || reportPath !== undefined;
@@ -137,6 +136,15 @@ async function run() {
       ? validate(bindings, JSON.parse(await readFile(reportPath, "utf8")))
       : false;
   const [runtimeVersion, sdkVersion] = await Promise.all([version("runtime"), version("sdk")]);
+  const receipt = bindings && {
+    packSha256: createHash("sha256").update(canonicalJson(bindings)).digest("hex"),
+    treasury: treasury ? availabilityKind.available : availabilityKind.unavailable,
+    runtimeVersion,
+    implementedSdkVersion: sdkVersion,
+    helpers: sortHelperInventory(
+      bindings.capabilities[capabilityId.treasury]?.unpackedEvidence ?? [],
+    ),
+  };
   const commandRecords: unknown = commandsPath
     ? JSON.parse(await readFile(commandsPath, "utf8"))
     : [];
@@ -201,7 +209,7 @@ async function run() {
     };
     await build({ ...config, config: false });
     const code = await readFile(join(output, `${realm}${bindingArtifact.realmScript}`), "utf8");
-    const snippets: Record<string, string> = {};
+    const snippets: realmBuildOutput["snippets"] = {};
     const boot = bindings?.boot?.symbolSlots[realm];
     const optional = bindings?.capabilities[capabilityId.treasury]?.symbolSlots[realm];
     if (bound) {
@@ -355,7 +363,8 @@ async function run() {
         label,
         code,
         snippets,
-      }),
+        ...(receipt ? { receipt } : {}),
+      } satisfies realmBuildOutput),
     );
   }
 }

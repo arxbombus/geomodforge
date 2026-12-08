@@ -3,6 +3,7 @@ import {
   bindingCode as bindingFailure,
   bindingGroupTag,
   capabilityId,
+  createBindingKey,
   diagnosticSeverity,
   diagnosticStage,
   pristineRole,
@@ -12,7 +13,6 @@ import { resolveMappings } from "./discovery/resolve-mappings.js";
 import { type generatedBindings, packBindings } from "./emission/pack.js";
 import { availability } from "./emission/report.js";
 import { openSources, SourceFault } from "./source/macos/open-sources.js";
-import { createBindingKey } from "./targets/binding-key.js";
 import { macTarget } from "./targets/macos/steam-1-2-2.js";
 import type {
   bindingCode,

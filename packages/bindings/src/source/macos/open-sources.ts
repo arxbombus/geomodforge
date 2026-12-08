@@ -15,11 +15,12 @@ import {
   diagnosticSeverity,
   diagnosticStage,
   evidenceKind,
+  helperMembers,
   macMember,
+  macRolePaths,
   macUnpackedPrefix,
   pristineRole,
 } from "@geomodforge/contracts";
-import { helperMembers, macRolePaths } from "../../targets/macos/steam-1-2-2.js";
 import { workerEntryPath } from "../../targets/macos/worker-paths.js";
 import type { bindingTarget, observation } from "../../targets/target.js";
 import { inspectPath, maxMemberBytes } from "./inspect-path.js";

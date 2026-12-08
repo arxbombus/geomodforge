@@ -15,7 +15,7 @@ export type owner = {
   kind: "source" | "test" | "metadata" | "consumer";
   targets: readonly string[];
   realm?: string;
-  node?: boolean;
+  node?: boolean | readonly string[];
   external?: readonly externalScope[];
 };
 
@@ -85,7 +85,9 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "bindings/discovery": ["policy", "targets"],
   "bindings/emission": ["policy", "targets"],
   "bindings/source": ["effect", "targets"],
-  "release/index": ["composition"],
+  "release/index": ["composition", "agreement", "image"],
+  "release/agreement": ["policy"],
+  "release/image": ["policy", "agreement"],
   "asar-source/index": ["composition", "archive"],
   "asar-source/archive": ["effect"],
   "repository/select-specimen": ["composition", "selection", "paths", "inventory"],
@@ -296,8 +298,10 @@ export function identifyOwner(path: string): owner | undefined {
     kind: "source",
     ...(realm ? { realm } : {}),
     node:
-      ["adapter", "cli"].includes(pkg) ||
-      (layer === "effect" && ["asar-source", "bindings", "installer"].includes(pkg)),
+      pkg === "release" && (group === "agreement" || group === "image")
+        ? ["node:buffer", "node:crypto"]
+        : ["adapter", "cli"].includes(pkg) ||
+          (layer === "effect" && ["asar-source", "bindings", "installer"].includes(pkg)),
     ...(pkg === "bindings" && group === "source"
       ? { external: [{ ...ownProduction, spellings: ["@electron/asar"] }] }
       : {}),

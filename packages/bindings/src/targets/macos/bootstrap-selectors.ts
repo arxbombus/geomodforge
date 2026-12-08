@@ -1,129 +1,56 @@
-import {
-  bindingOperation,
-  bindingSide,
-  bindingSlot,
-  bindingSource,
-  macMember,
-  realmId,
-} from "@geomodforge/contracts";
-import type { selector } from "../target.js";
-import { workerBundlePath } from "./worker-paths.js";
+import { bindingSlot } from "@geomodforge/contracts";
+import { type selector, selectorFor } from "../target.js";
 
 export const bootstrapSelectors: readonly selector[] = [
-  {
-    id: bindingSlot.mainScheme,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.main },
+  selectorFor(bindingSlot.mainScheme, {
     literal: "if (primaryInstance) {\nregisterModScheme(protocol);",
-    operation: bindingOperation.verify,
-  },
-  {
-    id: bindingSlot.mainGameWindow,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.main },
+  }),
+  selectorFor(bindingSlot.mainGameWindow, {
     literal:
       "const gamePage = path.join(__dirname, '..', 'renderer', 'index.html');\n  win.loadFile(gamePage);",
-    operation: bindingOperation.insert,
-    side: bindingSide.before,
-  },
-  {
-    id: bindingSlot.mainModSnapshot,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.main },
+  }),
+  selectorFor(bindingSlot.mainModSnapshot, {
     literal:
       "modScripts = modHost.scripts || Object.freeze([]);\n  desktopReady = true;\n  createWindow();",
-    operation: bindingOperation.replace,
     symbol: "modHost",
-  },
-  {
-    id: bindingSlot.preloadDesktop,
-    realm: realmId.preload,
-    source: { kind: bindingSource.packed, path: macMember.preload },
+  }),
+  selectorFor(bindingSlot.preloadDesktop, {
     literal: "contextBridge.exposeInMainWorld('desktop', {\n  simulation:",
-    operation: bindingOperation.insert,
-    side: bindingSide.before,
     symbol: "contextBridge",
-  },
-  {
-    id: bindingSlot.rendererShell,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererShell, {
     literal: "window.__geo={globe:xe,world:Nr,ui:_e,audio:nn,recorder:X3a,dm:Jr,getSim:()=>He",
-    operation: bindingOperation.insert,
-    side: bindingSide.before,
     symbol: "He",
-  },
-  {
-    id: bindingSlot.mainPresentation,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.registry },
+  }),
+  selectorFor(bindingSlot.mainPresentation, {
     literal: "for (const asset of captured) {",
-    operation: bindingOperation.insert,
-    side: bindingSide.after,
-  },
-  {
-    id: bindingSlot.rendererManager,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererManager, {
     literal: "function ie(ne){if(!ne){T.clear(),q.clear();return}",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.rendererManagerOutlet,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererManagerOutlet, {
     literal: '<p class="empty-note" data-i18n="mods.orderHint"></p></details>',
-    operation: bindingOperation.insert,
-    side: bindingSide.after,
-  },
-  {
-    id: bindingSlot.rendererManagerAtelier,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererManagerAtelier, {
     literal: 'function G(ne){h=ne,ne==="atelier"?(',
-    operation: bindingOperation.insert,
-    side: bindingSide.after,
-  },
-  {
-    id: bindingSlot.rendererManagerClose,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererManagerClose, {
     literal: 'function Ie(){if(c){c=!1,e.classList.add("hidden"),R.release(),T.clear(),q.clear(),',
-    operation: bindingOperation.insert,
-    side: bindingSide.after,
-  },
-  {
-    id: bindingSlot.modProtocol,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.protocol },
+  }),
+  selectorFor(bindingSlot.modProtocol, {
     literal: "registerSchemesAsPrivileged([",
     context: "function registerModScheme(",
-    operation: bindingOperation.insert,
-    side: bindingSide.after,
-  },
-  {
-    id: bindingSlot.scriptCsp,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.page },
+  }),
+  selectorFor(bindingSlot.scriptCsp, {
     literal: "script-src 'self'",
     context: "Content-Security-Policy",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.styleCsp,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.page },
+  }),
+  selectorFor(bindingSlot.styleCsp, {
     literal: "style-src 'self'",
     context: "Content-Security-Policy",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.workerEntry,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerEntry, {
     literal: "pQo=new LEt",
-    operation: bindingOperation.insert,
-    side: bindingSide.before,
     symbol: "LEt",
-  },
+  }),
 ];

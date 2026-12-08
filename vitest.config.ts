@@ -12,6 +12,8 @@ export default defineConfig({
           include: [
             "packages/*/tests/**/*.test.ts",
             "scripts/checks/check-architecture.test.ts",
+            "scripts/release/real-image.test.ts",
+            "scripts/release/sequencer.test.ts",
             "scripts/qualification/select-specimen.test.ts",
           ],
           exclude: [...configDefaults.exclude, "packages/*/tests/package-contract/**"],

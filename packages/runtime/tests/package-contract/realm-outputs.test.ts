@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,15 +7,25 @@ import { runInNewContext } from "node:vm";
 import { bootstrapSelectors, macWorkerLedger, treasurySelectors } from "@geomodforge/bindings";
 import {
   type bindingGroup,
-  type bindingSlot,
+  bindingSlot,
+  type boundBuildReceipt,
+  canonicalJson,
+  createBindingKey,
+  helperMembers,
   macBuild,
+  macUnpackedPrefix,
   rendererLinkage,
 } from "@geomodforge/contracts";
 import { JSDOM, ResourceLoader } from "jsdom";
 import { expect, test, vi } from "vitest";
 
 const realms = ["main", "preload", "renderer", "worker"] as const;
-type output = { code: string; label: unknown; snippets: Record<string, string> };
+type output = {
+  code: string;
+  label: unknown;
+  snippets: Record<string, string>;
+  receipt?: boundBuildReceipt;
+};
 
 async function readOutput(path: string): Promise<output> {
   return JSON.parse(await readFile(path, "utf8"));
@@ -482,15 +493,16 @@ test("bound builds preserve startup, manager folder identity and worker construc
   try {
     const packPath = join(scratch, "pack.json");
     const reportPath = join(scratch, "report.json");
-    const key = { build: macBuild, generatorRevision: "5", bindingSchemaVersion: 1 };
+    const key = createBindingKey();
     const available = { kind: "available" };
     const unavailable = { kind: "unavailable", diagnostic: { code: "binding/anchor-missing" } };
-    async function build(pack: unknown, report: unknown) {
+    async function build(pack: unknown, report: unknown, nodeOptions: string[] = []) {
       await writeFile(packPath, JSON.stringify(pack));
       await writeFile(reportPath, JSON.stringify(report));
       return spawnSync(
         process.execPath,
         [
+          ...nodeOptions,
           "scripts/build-runtime.ts",
           "--pack",
           packPath,
@@ -503,12 +515,24 @@ test("bound builds preserve startup, manager folder identity and worker construc
       );
     }
     const boot = group(bootstrapSelectors);
+    const helpers = helperMembers
+      .map((member) => ({
+        path: macUnpackedPrefix + member,
+        fingerprint: { sizeBytes: 10, sha256: "a".repeat(64) },
+      }))
+      .sort((a, b) => (a.path < b.path ? -1 : Number(a.path > b.path)));
     for (const complete of [false, true]) {
       const pack = {
         key,
         boot,
         capabilities: complete
-          ? { treasury: { ...group(treasurySelectors), workerLedger: macWorkerLedger } }
+          ? {
+              treasury: {
+                ...group(treasurySelectors),
+                workerLedger: macWorkerLedger,
+                unpackedEvidence: helpers,
+              },
+            }
           : {},
       };
       const report = {
@@ -523,8 +547,53 @@ test("bound builds preserve startup, manager folder identity and worker construc
       );
       const [main, preload, renderer, worker] = outputs;
       if (!main || !preload || !renderer || !worker) throw new Error("Expected outputs");
-      for (const [index, output] of outputs.entries())
+      for (const [index, output] of outputs.entries()) {
         expect(output.label).toEqual({ key, realm: realms[index] });
+        expect(output.receipt).toEqual({
+          packSha256: createHash("sha256").update(canonicalJson(pack)).digest("hex"),
+          treasury: report.capabilities.treasury.kind,
+          runtimeVersion: "0.0.0",
+          implementedSdkVersion: "0.1.0",
+          helpers: complete ? helpers : [],
+        });
+      }
+      if (!complete) {
+        const preload = `import { readFileSync } from "node:fs";
+          import { registerHooks } from "node:module";
+          registerHooks({
+            load(url, context, nextLoad) {
+              if (!url.endsWith("/scripts/build-runtime.ts")) return nextLoad(url, context);
+              const source = readFileSync(new URL(url), "utf8");
+              const changed = source.replace('userData: "userData"', 'userData: "fixtureProfile"');
+              if (source === changed) throw new Error("Expected the native profile operand");
+              return { format: "module-typescript", source: changed, shortCircuit: true };
+            },
+          });`;
+        const rebuilt = await build(pack, report, [
+          "--import",
+          `data:text/javascript,${encodeURIComponent(preload)}`,
+        ]);
+        expect(rebuilt.status, rebuilt.stderr).toBe(0);
+        const changed = await readOutput(join(scratch, "main.json"));
+        expect(main.snippets[bindingSlot.mainModSnapshot]).toContain("app.getPath('userData')");
+        expect(changed.snippets[bindingSlot.mainModSnapshot]).toContain(
+          "app.getPath('fixtureProfile')",
+        );
+      }
+      if (complete && pack.capabilities.treasury) {
+        const changed = structuredClone(pack);
+        const helper = changed.capabilities.treasury?.unpackedEvidence[0];
+        if (!helper) throw new Error("Expected helper");
+        helper.fingerprint.sha256 = "b".repeat(64);
+        const rebuilt = await build(changed, report);
+        expect(rebuilt.status, rebuilt.stderr).toBe(0);
+        const stamped = (await readOutput(join(scratch, "preload.json"))).receipt;
+        expect(stamped?.helpers[0]).toEqual(helper);
+        expect(stamped?.packSha256).toBe(
+          createHash("sha256").update(canonicalJson(changed)).digest("hex"),
+        );
+        expect(stamped?.packSha256).not.toBe(preload.receipt?.packSha256);
+      }
 
       const registerSchemesAsPrivileged = vi.fn();
       runInNewContext(

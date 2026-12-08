@@ -3,32 +3,14 @@ import {
   bindingCode as bindingFailure,
   type bindingGroupTag,
   bindingOperation,
-  bindingSide,
   capabilityId,
   diagnosticSeverity,
   diagnosticStage,
   evidenceKind,
+  writesConflict,
 } from "@geomodforge/contracts";
 import type { bindingCode, observation, selector } from "../targets/target.js";
 import { matchAnchor } from "./match-anchors.js";
-
-function writesConflict(a: bindingHook, b: bindingHook) {
-  if (
-    a.source.path !== b.source.path ||
-    a.operation === bindingOperation.verify ||
-    b.operation === bindingOperation.verify
-  )
-    return false;
-  const point = (hook: Extract<bindingHook, { operation: typeof bindingOperation.insert }>) =>
-    hook.side === bindingSide.before ? hook.startByte : hook.endByte;
-  if (a.operation === bindingOperation.insert && b.operation === bindingOperation.insert)
-    return point(a) === point(b);
-  if (a.operation === bindingOperation.insert)
-    return point(a) > b.startByte && point(a) < b.endByte;
-  if (b.operation === bindingOperation.insert)
-    return point(b) > a.startByte && point(b) < a.endByte;
-  return a.startByte < b.endByte && b.startByte < a.endByte;
-}
 
 export function resolveMappings(
   group: typeof bindingGroupTag.boot | typeof capabilityId.treasury,

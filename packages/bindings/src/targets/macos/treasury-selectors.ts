@@ -1,246 +1,121 @@
-import {
-  bindingOperation,
-  bindingSide,
-  bindingSlot,
-  bindingSource,
-  macMember,
-  realmId,
-} from "@geomodforge/contracts";
-import type { selector } from "../target.js";
-import { workerBundlePath } from "./worker-paths.js";
+import { bindingSlot } from "@geomodforge/contracts";
+import { type selector, selectorFor } from "../target.js";
 
 export const treasurySelectors: readonly selector[] = [
-  {
-    id: bindingSlot.mainWorkerScripts,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.main },
+  selectorFor(bindingSlot.mainWorkerScripts, {
     literal: "physicalCores: () => physicalCores, modScripts: () => modScripts });",
-    operation: bindingOperation.replace,
     context: "registerSimulationProcesses",
-  },
-  {
-    id: bindingSlot.preloadWorkerPort,
-    realm: realmId.preload,
-    source: { kind: bindingSource.packed, path: macMember.preload },
+  }),
+  selectorFor(bindingSlot.preloadWorkerPort, {
     literal:
       "ipcRenderer.on('simulation:port', (event, payload) => {\n  window.postMessage({ type: 'geo-simulation-port', id: payload.id }, '*',",
-    operation: bindingOperation.verify,
-  },
-  {
-    id: bindingSlot.rendererSession,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererSession, {
     literal:
       "var nZ=class extends aZ{constructor(t={}){let a=t.client||new XY(t);super(a),this.bootCleanups=[]}",
-    operation: bindingOperation.verify,
     symbol: "nZ",
-  },
-  {
-    id: bindingSlot.rendererNativeCalls,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererNativeCalls, {
     literal:
       "async subscribe(t,a={}){return this.client.subscribeView(t,a,!0)}async unsubscribe(t){return this.client.subscribeView(t,{},!1)}async queryView(t,a={}){return this.client.viewSnapshot(t,a)}async command(t,a=[]){return(await this.client.domainCall(t,a)).result}",
-    operation: bindingOperation.verify,
-  },
-  {
-    id: bindingSlot.rendererPromotion,
-    realm: realmId.renderer,
-    source: { kind: bindingSource.packed, path: macMember.renderer },
+  }),
+  selectorFor(bindingSlot.rendererPromotion, {
     literal: "He=s,ygt.attach(s)",
-    operation: bindingOperation.replace,
     symbol: "He",
-  },
-  {
-    id: bindingSlot.workerCampaignBoot,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerCampaignBoot, {
     literal:
       "this.sim=g;try{Bhr(g,{platform:this.modScriptPlatform===void 0?$Ft():this.modScriptPlatform})}",
-    operation: bindingOperation.replace,
     symbol: "Bhr",
-  },
-  {
-    id: bindingSlot.workerEnrollment,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerEnrollment, {
     literal:
       "for(let r of t.scripts)a.mods.push(nQA(a,t,r));for(let r of a.mods)r.failed||sQA(a,r);",
-    operation: bindingOperation.verify,
-  },
-  {
-    id: bindingSlot.workerApi,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerApi, {
     literal: "return Object.freeze({mod:Object.freeze({id:t.id",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.workerRegistration,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerRegistration, {
     literal: "function sQA(",
-    operation: bindingOperation.verify,
     symbol: "sQA",
-  },
-  {
-    id: bindingSlot.workerStatus,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerStatus, {
     literal:
       'status(t=!1){let a=this.requireSession();if(!this.fault&&(a._dayFault||a._dayJob?.fault)&&this.latchFault("day",a._dayFault||a._dayJob?.fault,{dayFault:a._dayFault||a._dayJob?.fault}),this.fault)return Object.freeze({...EQo(a,!1,this.fault),sessionEpoch:this.sessionEpoch,commitRevision:this.commitRevision});let o=(!!t||!!a.peekViewDelta?.())&&!a._dayJob&&this.viewSubscriptions.size?this.subscribedViews():null,A=EQo(a,t),n=Object.freeze({...A,sessionEpoch:this.sessionEpoch,commitRevision:this.commitRevision});if(!n.changed||!o)return n;let i={...n,views:o},s=BQo(Object.values(o));return iS(i,s),Object.freeze(i)}',
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.workerCommand,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerCommand, {
     literal: "let i=(Array.isArray(t.args)?t.args:[]).slice",
-    operation: bindingOperation.insert,
-    side: bindingSide.before,
-  },
-  {
-    id: bindingSlot.workerPlayer,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerPlayer, {
     literal: "function V(e,t=gu){let a=ae(e,t);return a==null?null:e?.countries?.get?.(a)||null}",
-    operation: bindingOperation.verify,
     symbol: "V",
-  },
-  {
-    id: bindingSlot.workerCash,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerCash, {
     literal:
       "function La(e,t){let a=Id(e,t),r=b3(e,t,a?.cashAccountId),o=a?r?.balanceBn:t?.treasury===void 0?0:t.treasury;",
-    operation: bindingOperation.verify,
     symbol: "La",
-  },
-  {
-    id: bindingSlot.workerGrid,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerGrid, {
     literal:
       'function Ee(e,t="exact"){if(!Number.isFinite(e)||e<0)throw new Error("mangopay:amount");let a=e*1e8',
-    operation: bindingOperation.verify,
     symbol: "Ee",
-  },
-  {
-    id: bindingSlot.workerCredit,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerCredit, {
     literal:
       'function v3(e,t,a,r={}){if(!Number.isFinite(a)||a<0)throw new Error("treasury:receipt-amount")',
-    operation: bindingOperation.verify,
     symbol: "v3",
-  },
-  {
-    id: bindingSlot.workerDebit,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerDebit, {
     literal: "function wd(e,t,a,r={}){let o=tA(e,t,a,r),A=o.requestedBn",
-    operation: bindingOperation.verify,
     symbol: "wd",
-  },
-  {
-    id: bindingSlot.workerRules,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerRules, {
     literal: "function tUt(e,t){if(t.rulesMarked)return;t.rulesMarked=!0",
-    operation: bindingOperation.verify,
     symbol: "tUt",
-  },
-  {
-    id: bindingSlot.workerDayDispatch,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerDayDispatch, {
     literal: 'Pe("runModScriptDay",()=>phr(e,{monthClosed:!!a})),yield qe.DAILY_MODS',
-    operation: bindingOperation.verify,
-  },
-  {
-    id: bindingSlot.workerNotice,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerNotice, {
     literal:
       'function chr(e,t){let a=e.sim;for(let r of t.actions.splice(0))try{if(r.kind==="notify"){J(a,"mods.notice"',
-    operation: bindingOperation.verify,
     symbol: "chr",
-  },
-  {
-    id: bindingSlot.mainScannerRead,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.scanner },
+  }),
+  selectorFor(bindingSlot.mainScannerRead, {
     literal: "try { text = decode(await context.readFile(entry.file, entry.limit)); }",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.mainScannerSource,
-    realm: realmId.main,
-    source: { kind: bindingSource.packed, path: macMember.scanner },
+  }),
+  selectorFor(bindingSlot.mainScannerSource, {
     literal: "result.script = { file: entry.file, source: text };",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.workerEnrollmentData,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerEnrollmentData, {
     literal: "r.data=AQA(r.sandbox,a.data)",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.workerCommandInvoke,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerCommandInvoke, {
     literal: "A.sandbox.call(n.fn,[i])",
-    operation: bindingOperation.replace,
-  },
-  {
-    id: bindingSlot.workerSovereign,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerSovereign, {
     literal:
       "function Id(e,t){return t?.key==null?null:e?.finance?.sovereigns?.[String(t.key)]||null}",
-    operation: bindingOperation.verify,
     symbol: "Id",
-  },
-  {
-    id: bindingSlot.workerAccount,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerAccount, {
     literal: "function b3(e,t,a){return a&&e?.finance?.accounts?.[a]||null}",
-    operation: bindingOperation.verify,
     symbol: "b3",
-  },
-  {
-    id: bindingSlot.workerBudgetAccount,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerBudgetAccount, {
     literal: "function v9(e,t,a,r){let o=Id(e,t);",
-    operation: bindingOperation.verify,
     symbol: "v9",
-  },
-  {
-    id: bindingSlot.workerFunding,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerFunding, {
     literal: "function LA(e,t){let a=Id(e,t),r=b3(e,t,a?.fundingNeedLiabilityAccountId)",
-    operation: bindingOperation.verify,
     symbol: "LA",
-  },
-  {
-    id: bindingSlot.workerFromUnits,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerFromUnits, {
     literal: "function Ze(e){if(!Number.isSafeInteger(e)||e<0)",
-    operation: bindingOperation.verify,
     symbol: "Ze",
-  },
-  {
-    id: bindingSlot.workerBounds,
-    realm: realmId.worker,
-    source: { kind: bindingSource.looseWorker, path: workerBundlePath },
+  }),
+  selectorFor(bindingSlot.workerBounds, {
     literal: "var sk=2**26,Yi=",
-    operation: bindingOperation.verify,
     symbol: "Yi",
-  },
+  }),
 ];

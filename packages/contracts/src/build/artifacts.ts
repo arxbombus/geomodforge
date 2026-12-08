@@ -1,4 +1,5 @@
 import type { diagnostic } from "../diagnostics/diagnostic.js";
+import type { bindingSlot, unpackedEvidence } from "./binding-mappings.js";
 import { capabilityId } from "./capability-ids.js";
 import type { gameBuildKey } from "./identity.js";
 
@@ -104,3 +105,22 @@ export const availabilityKind = {
 export const bindingGroupTag = {
   boot: "boot",
 } as const;
+
+export type boundBuildReceipt = {
+  packSha256: string;
+  treasury: (typeof availabilityKind)[keyof typeof availabilityKind];
+  runtimeVersion: string;
+  implementedSdkVersion: string;
+  helpers: readonly unpackedEvidence[];
+};
+
+export function sortHelperInventory(helpers: readonly unpackedEvidence[]): unpackedEvidence[] {
+  return [...helpers].sort((a, b) => (a.path < b.path ? -1 : Number(a.path > b.path)));
+}
+
+export type realmBuildOutput = {
+  label: realmOutputLabel;
+  code: string;
+  snippets: Partial<Record<bindingSlot, string>>;
+  receipt?: boundBuildReceipt;
+};

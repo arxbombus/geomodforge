@@ -58,3 +58,10 @@ export const macRolePaths = {
   [pristineRole.seal]: "Contents/_CodeSignature/CodeResources",
 } as const;
 export const macUnpackedPrefix = `${resources}/${asarBasename}.unpacked/`;
+
+export const helperMembers = [
+  macMember.modScripts,
+  macMember.nodeWorker,
+  macMember.processManager,
+  macMember.process,
+] as const;
