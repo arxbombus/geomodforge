@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { EventEmitter } from "node:events";
+import { renameSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -15,12 +17,14 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { extractFile, getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
+import * as signatureTools from "../../src/platform/macos/code-signature.ts";
 import { bindingCatalog, packedPaths, workerEntryPath } from "../../src/release/binding-catalog.ts";
 import { stagePackedArchive } from "../../src/staging/stage-packed-archive.ts";
 import {
   withInstallTarget,
   withStageDirectory,
 } from "../../src/transaction/install-transaction.ts";
+import { createMacInstallImage } from "../release/fixtures/durable-format-image.ts";
 import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
 
 const { redirect, overrideOpen } = vi.hoisted(() => ({ redirect: vi.fn(), overrideOpen: vi.fn() }));
@@ -477,6 +481,43 @@ test.each([
   },
 );
 
+test("checks the locked archive size pin before reading the header", async () => {
+  const { run, archive, cleaned } = await setup();
+  const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const sourceOpened = vi.fn();
+  const sourceRead = vi.fn(() => {
+    throw new Error("unexpected source read");
+  });
+  const outcome = await run((target) =>
+    withStageDirectory(target, (stage) => {
+      overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+        const file = await actual.open(...args);
+        if (args[0] === archive && args[1] === "r") {
+          sourceOpened();
+          vi.spyOn(file, "read").mockImplementation(sourceRead);
+        }
+        return file;
+      });
+      const { profile } = target;
+      return stagePackedArchive(
+        {
+          ...target,
+          profile: { ...profile, asar: { ...profile.asar, sizeBytes: profile.asar.sizeBytes + 1 } },
+        },
+        stage,
+      );
+    }),
+  );
+  expect(sourceOpened).toHaveBeenCalledTimes(1);
+  expect(sourceRead).not.toHaveBeenCalled();
+  expect(outcome).toMatchObject({
+    reason: "input-changed",
+    operation: "read locked archive",
+    path: archive,
+  });
+  await cleaned();
+});
+
 test("unwraps an exclusive-create failure caught outside a stager", async () => {
   const { run, cleaned } = await setup();
   const cause = Object.assign(new Error("collision"), { code: "EEXIST" });
@@ -498,3 +539,147 @@ test("unwraps an exclusive-create failure caught outside a stager", async () => 
   expect("cause" in outcome && outcome.cause).toBe(cause);
   await cleaned();
 });
+
+test
+  .runIf(process.platform === "darwin" && process.arch === "arm64")
+  .each(["before open", "at stream creation", "unchanged control"] as const)(
+  "stages through the locked descriptor: %s",
+  async (scenario) => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-stage-locked-"));
+    roots.push(root);
+    const { gameRoot, manifestPath, profile, files } = await createMacInstallImage(root);
+    const archive = join(gameRoot, profile.asar.path);
+    const original = await readFile(archive);
+    const dataStart = getRawHeader(archive).headerSize + 8;
+    const replacement = Buffer.from(original);
+    if (scenario === "at stream creation")
+      replacement[dataStart] = replacement.readUInt8(dataStart) ^ 1;
+    const alternate = join(root, "alternate.asar");
+    const moved = join(root, "original.asar");
+    await writeFile(alternate, replacement);
+    const names = (await readdir(gameRoot, { recursive: true })).sort();
+    const manifest = await readFile(manifestPath);
+    const lockDirectory = join(root, "locks");
+    const signature = vi.spyOn(signatureTools, "checkCodeSignature").mockResolvedValue(undefined);
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const sourceRead = vi.fn();
+    const sourceClose = vi.fn();
+    const outputRead = vi.fn();
+    const outputStreamCreated = vi.fn();
+    const outputChunks: Buffer[] = [];
+    const streamCreated = vi.fn();
+    const callback = vi.fn();
+    const swap = vi.fn(() => {
+      renameSync(archive, moved);
+      renameSync(alternate, archive);
+    });
+    const opens: { path: unknown; flags: unknown }[] = [];
+    const streamed: Buffer[] = [];
+    let stagePath = "";
+    try {
+      const result = await withInstallTarget(
+        { gameRoot, manifestPath },
+        (target) => {
+          callback();
+          return withStageDirectory(target, (stage) => {
+            stagePath = stage.path;
+            const output = join(stagePath, "app.asar");
+            overrideOpen.mockImplementation(async (...args: Parameters<typeof actual.open>) => {
+              const [path, flags] = args;
+              if (path === archive || path === output) opens.push({ path, flags });
+              if (path === archive && scenario === "before open") swap();
+              const handle = await actual.open(...args);
+              if (path === output && flags === "r") {
+                const read = handle.read.bind(handle);
+                vi.spyOn(handle, "read").mockImplementation((...readArgs) => {
+                  outputRead();
+                  return Reflect.apply(read, handle, readArgs);
+                });
+                const createStream = handle.createReadStream.bind(handle);
+                vi.spyOn(handle, "createReadStream").mockImplementation((options) => {
+                  outputStreamCreated();
+                  const stream = createStream(options);
+                  stream.on("data", (chunk) => outputChunks.push(Buffer.from(chunk)));
+                  return stream;
+                });
+              }
+              if (path !== archive) return handle;
+              const read = handle.read.bind(handle);
+              vi.spyOn(handle, "read").mockImplementation((...readArgs) => {
+                sourceRead();
+                return Reflect.apply(read, handle, readArgs);
+              });
+              // A stream shares the handle and can re-enter close; count the descriptor event.
+              (handle as typeof handle & EventEmitter).on("close", sourceClose);
+              const createStream = handle.createReadStream.bind(handle);
+              vi.spyOn(handle, "createReadStream").mockImplementation((options) => {
+                streamCreated();
+                expect(options?.autoClose).toBe(false);
+                if (scenario === "at stream creation") swap();
+                const stream = createStream(options);
+                stream.on("data", (chunk) => streamed.push(Buffer.from(chunk)));
+                return stream;
+              });
+              return handle;
+            });
+            return stagePackedArchive(target, stage);
+          });
+        },
+        {
+          profile,
+          lockDirectory,
+          gameState: async () => undefined,
+          freeBytes: async () => 100_000_000n,
+        },
+      );
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(signature).toHaveBeenCalled();
+      expect(sourceClose).toHaveBeenCalledTimes(1);
+      const output = join(stagePath, "app.asar");
+      const expectedOpens: typeof opens = [{ path: archive, flags: "r" }];
+      if (scenario !== "before open") {
+        expectedOpens.push({ path: output, flags: "wx" });
+        expect(sourceRead).toHaveBeenCalled();
+        expect(streamCreated).toHaveBeenCalledTimes(1);
+        expect(Buffer.concat(streamed)).toEqual(original.subarray(dataStart));
+      } else {
+        expect(sourceRead).not.toHaveBeenCalled();
+        expect(streamCreated).not.toHaveBeenCalled();
+      }
+      if (scenario === "unchanged control") {
+        expectedOpens.push({ path: output, flags: "r" });
+        expect(outputRead).toHaveBeenCalled();
+        expect(outputStreamCreated).toHaveBeenCalledTimes(1);
+        const stagedBytes = Buffer.concat(outputChunks);
+        expect(stagedBytes.length).toBeGreaterThan(0);
+        expect(result).toMatchObject({
+          sha256: hash(stagedBytes),
+          sizeBytes: stagedBytes.length,
+          path: output,
+        });
+        expect(swap).not.toHaveBeenCalled();
+        expect(await readFile(alternate)).toEqual(replacement);
+      } else {
+        expect(result).toMatchObject({
+          reason: "input-changed",
+          operation: scenario === "before open" ? "stat locked archive" : "recheck locked archive",
+          path: archive,
+        });
+        expect(swap).toHaveBeenCalledTimes(1);
+        expect(await readFile(moved)).toEqual(original);
+      }
+      expect(opens).toEqual(expectedOpens);
+      await expect(stat(stagePath)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readdir(lockDirectory)).toEqual([]);
+      expect((await readdir(gameRoot, { recursive: true })).sort()).toEqual(names);
+      expect(await readFile(manifestPath)).toEqual(manifest);
+      for (const [path, bytes] of files) {
+        expect(await readFile(join(gameRoot, path))).toEqual(
+          path === profile.asar.path ? replacement : bytes,
+        );
+      }
+    } finally {
+      signature.mockRestore();
+    }
+  },
+);

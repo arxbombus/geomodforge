@@ -9,6 +9,7 @@ import { verifyArm64MachO } from "../platform/macos/mach-o.ts";
 import { checkValue, detail, InputMismatch } from "../shared/install-errors.ts";
 import { type BindingRange, looseWorkerPath, matchBindings } from "./binding-catalog.ts";
 import {
+  AsarMemberError,
   decode,
   readAsar,
   readPackedBindings,
@@ -20,6 +21,8 @@ import { installRoles, rolePin } from "./install-roles.ts";
 import { type releaseProfile, supportedRelease } from "./release-profile.ts";
 
 import { readSteamFields } from "./steam-fields.ts";
+
+const packageLimit = 1024 * 1024;
 
 type Inputs = { gameRoot: string; manifestPath: string };
 type Reason =
@@ -183,20 +186,30 @@ export async function classifyWithProfile(
 
     const archivePath = join(resolve(inputs.gameRoot), profile.asar.path);
     const archive = await input(archivePath);
-    const asar = await readAsar(archive.file, archive.size);
+    const checkFingerprints = async () => {
+      mismatch = "fingerprint-mismatch";
+      path = executablePath;
+      await fingerprint(executable.file, executable.size, profile.executable);
+      path = archivePath;
+      await fingerprint(archive.file, archive.size, profile.asar);
+    };
+    const asar = await readAsar(archive.file, archive.size).catch(async (cause: unknown) => {
+      if (!(cause instanceof AsarMemberError)) throw cause;
+      // The identity source is reported first, as its lookup would report it. Once it is
+      // reachable, a fault elsewhere in the header must not mask the whole-file fingerprint.
+      cause.checkPacked("package.json", packageLimit);
+      await checkFingerprints();
+      throw cause;
+    });
     mismatch = "integrity-mismatch";
-    const pkg: unknown = JSON.parse(decode(await asar.readPacked("package.json", 1024 * 1024)));
+    const pkg: unknown = JSON.parse(decode(await asar.readPacked("package.json", packageLimit)));
     if (!pkg || typeof pkg !== "object" || !("version" in pkg) || typeof pkg.version !== "string") {
       throw new Error("invalid package.json version");
     }
     mismatch = "unsupported-identity";
     checkValue(profile.gameVersion, pkg.version, "game version");
 
-    mismatch = "fingerprint-mismatch";
-    path = executablePath;
-    await fingerprint(executable.file, executable.size, profile.executable);
-    path = archivePath;
-    await fingerprint(archive.file, archive.size, profile.asar);
+    await checkFingerprints();
     const worker = await input(join(resolve(inputs.gameRoot), profile.looseWorker.path));
     const workerBytes = await readWorker(worker.file, worker.size, profile);
 

@@ -15,10 +15,12 @@ export type edge = {
 
 const rank = { model: 0, policy: 1, effect: 1, composition: 2 };
 
-function allowsWorkspace(source: owner, target: owner, typeOnly: boolean): boolean {
+function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: string): boolean {
   if (source.kind === "consumer") return true;
   if (!workspaceTargets[source.package]?.includes(target.package)) return false;
   if (target.package === "asar-source") {
+    if (source.package === "adapter")
+      return path === "packages/adapter/src/release/binding-sources.ts";
     return source.package === "bindings" ? source.group === "source" : source.group === "staging";
   }
   if (source.package === "runtime" && target.package === "sdk") {
@@ -37,7 +39,7 @@ function directRules(edge: edge, manifests: ReadonlyMap<string, manifest>): stri
       externalName(edge.spelling),
       source.kind !== "source" || source.package === "repository",
     );
-    return hasDeclaration && allowsWorkspace(source, target, edge.typeOnly)
+    return hasDeclaration && allowsWorkspace(source, target, edge.typeOnly, edge.path)
       ? []
       : ["workspace-dependency"];
   }
@@ -142,6 +144,13 @@ function declared(
 
 function hostAllowed(edge: edge, manifests: ReadonlyMap<string, manifest>): boolean {
   const { source, spelling, typeOnly, builtin } = edge;
+  if (builtin && source.package === "asar-source" && source.kind === "source") {
+    return (
+      source.group === "archive" &&
+      (["node:buffer", "node:crypto", "node:util"].includes(spelling) ||
+        (spelling === "node:fs/promises" && typeOnly))
+    );
+  }
   if (builtin) return source.node === true;
   const pkg = externalName(spelling);
   return (

@@ -61,6 +61,7 @@ export async function fixture(
     transformWorker?: (bytes: Buffer) => Buffer;
     badIntegrity?: boolean;
     editedAsar?: boolean;
+    transformHeader?: (json: string) => string;
   } = {},
 ) {
   const version = "0.0.1";
@@ -122,7 +123,8 @@ export async function fixture(
     offset += bytes.length;
   }
   add(workerEntryPath, { size: worker.length, unpacked: true });
-  const json = Buffer.from(JSON.stringify(header));
+  const serialized = JSON.stringify(header);
+  const json = Buffer.from(options.transformHeader?.(serialized) ?? serialized);
   const headerDigest = sha256(json);
   const headerBytes = Buffer.alloc(16 + Math.ceil(json.length / 4) * 4);
   headerBytes.writeUInt32LE(4);

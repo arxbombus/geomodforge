@@ -16,7 +16,7 @@
     "installer": "node scripts/installer.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "typecheck": "pnpm run typecheck:tooling && pnpm run typecheck:sdk && pnpm run typecheck:cli && pnpm run typecheck:contracts",
+    "typecheck": "pnpm run typecheck:tooling && pnpm run typecheck:sdk && pnpm run typecheck:cli && pnpm run typecheck:contracts && pnpm run typecheck:asar-source",
     "typecheck:tooling": "tsc --noEmit -p tsconfig.json",
     "typecheck:sdk": "tsc --noEmit -p packages/sdk/tsconfig.json",
     "typecheck:cli": "tsc --noEmit -p packages/cli/tsconfig.json",
@@ -24,13 +24,16 @@
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
     "build:js": "tsdown --config tsdown.config.ts",
     "build:types": "tsc -p packages/sdk/tsconfig.build.json && tsc -p packages/contracts/tsconfig.build.json",
-    "build": "pnpm run build:js && pnpm run build:types",
+    "build": "pnpm run build:js && pnpm run build:types && pnpm run build:asar-source",
     "test": "vitest run",
     "test:fast": "vitest run --project source",
     "test:package": "vitest run --project package",
     "test:watch": "vitest",
     "test:watch:fast": "vitest --project source",
-    "check": "pnpm run lint && pnpm run typecheck:tooling"
+    "check": "pnpm run lint && pnpm run typecheck:tooling",
+    "prepare": "pnpm run build:asar-source",
+    "build:asar-source": "tsdown --config tsdown.asar-source.config.ts && tsc -p packages/asar-source/tsconfig.build.json",
+    "typecheck:asar-source": "tsc --noEmit -p packages/asar-source/tsconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

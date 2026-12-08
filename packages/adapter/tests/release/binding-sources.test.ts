@@ -1,9 +1,10 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { extractFile, getRawHeader } from "@electron/asar";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { bindingCatalog, looseWorkerPath, packedPaths } from "../../src/release/binding-catalog.ts";
-import { readBindingSources } from "../../src/release/binding-sources.ts";
+import { readBindingSources, sha256 } from "../../src/release/binding-sources.ts";
 import { ContextualError, InputMismatch } from "../../src/shared/install-errors.ts";
 import { createMacInstallImage } from "./fixtures/durable-format-image.ts";
 import { fixture } from "./fixtures/preflight-image.ts";
@@ -132,3 +133,61 @@ test("retains the shared mismatch as the binding read cause", async () => {
   expect(error.cause).toMatchObject({ expected, observed, message: "ASAR size mismatch" });
   expect(trace).toEqual(["open packed", "close packed"]);
 });
+
+test("reports the header pin mismatch before malformed member metadata", async () => {
+  const { gameRoot, profile, paths, trace } = await setup("Windows");
+  const { headerString } = getRawHeader(paths.packed);
+  const header = headerString.replace(/"offset":"\d/, '"offset":"x');
+  expect(header).not.toBe(headerString);
+  expect(Buffer.byteLength(header)).toBe(Buffer.byteLength(headerString));
+  const bytes = await fs.readFile(paths.packed);
+  bytes.write(header, 16, "utf8");
+  await fs.writeFile(paths.packed, bytes);
+  const error: unknown = await readBindingSources(gameRoot, profile).catch(
+    (cause: unknown) => cause,
+  );
+  expect(error).toBeInstanceOf(ContextualError);
+  if (!(error instanceof ContextualError)) throw error;
+  expect(error).toMatchObject({ operation: "read", path: paths.packed, secondary: [] });
+  expect(error.cause).toBeInstanceOf(InputMismatch);
+  expect(error.cause).toMatchObject({
+    message: "ASAR header hash mismatch",
+    expected: profile.asar.headerJsonSha256,
+    observed: sha256(Buffer.from(header)),
+  });
+  expect(trace).toEqual(["open packed", "close packed"]);
+});
+
+test.each(["algorithm", "hash"] as const)(
+  "retains the ASAR integrity %s mismatch",
+  async (field) => {
+    const { gameRoot, profile, paths, trace } = await setup("Windows");
+    const member = packedPaths[0];
+    const actualHash = sha256(extractFile(paths.packed, member, false));
+    const { headerString } = getRawHeader(paths.packed);
+    const expected = field === "algorithm" ? "SHA256" : "0".repeat(64);
+    const observed = field === "algorithm" ? "SHA512" : actualHash;
+    const header =
+      field === "algorithm"
+        ? headerString.replace('"algorithm":"SHA256"', '"algorithm":"SHA512"')
+        : headerString.replace(`"hash":"${actualHash}"`, `"hash":"${expected}"`);
+    expect(header).not.toBe(headerString);
+    const bytes = await fs.readFile(paths.packed);
+    bytes.write(header, 16, "utf8");
+    await fs.writeFile(paths.packed, bytes);
+    const error: unknown = await readBindingSources(gameRoot, {
+      ...profile,
+      asar: { ...profile.asar, headerJsonSha256: sha256(Buffer.from(header)) },
+    }).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(ContextualError);
+    if (!(error instanceof ContextualError)) throw error;
+    expect(error).toMatchObject({ operation: "read", path: paths.packed, secondary: [] });
+    expect(error.cause).toBeInstanceOf(InputMismatch);
+    expect(error.cause).toMatchObject({
+      message: `ASAR integrity ${field} for ${member} mismatch`,
+      expected,
+      observed,
+    });
+    expect(trace).toEqual(["open packed", "close packed"]);
+  },
+);

@@ -1,4 +1,5 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -44,6 +45,182 @@ test("refuses an unrelated same-length packed entry edit", async () => {
     reason: "fingerprint-mismatch",
     path: join(paths.gameRoot, profile.asar.path),
     expected: profile.asar.sha256,
+  });
+});
+
+async function corruptOffset(archivePath: string, offset = '"offset":"0"') {
+  const bytes = await readFile(archivePath);
+  const at = bytes.indexOf(offset);
+  if (at < 0) throw new Error("missing synthetic offset");
+  bytes.write("x", at + '"offset":"'.length);
+  await writeFile(archivePath, bytes);
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+test("reports the archive fingerprint before a malformed packed member", async () => {
+  const { paths, profile } = await fixture(await inputs());
+  const archivePath = join(paths.gameRoot, profile.asar.path);
+  const observed = await corruptOffset(archivePath);
+  expect(await classifyWithProfile(paths, profile)).toEqual({
+    status: "refused",
+    reason: "fingerprint-mismatch",
+    path: archivePath,
+    detail: expect.stringContaining("whole-file SHA-256 mismatch"),
+    expected: profile.asar.sha256,
+    observed,
+  });
+});
+
+test("refuses a malformed packed member when the archive fingerprint matches", async () => {
+  const { paths, profile } = await fixture(await inputs());
+  const archivePath = join(paths.gameRoot, profile.asar.path);
+  const sha256 = await corruptOffset(archivePath);
+  expect(
+    await classifyWithProfile(paths, { ...profile, asar: { ...profile.asar, sha256 } }),
+  ).toEqual({
+    status: "refused",
+    reason: "malformed-input",
+    path: archivePath,
+    detail: expect.stringContaining(`invalid packed ASAR entry ${packedPaths[0]}`),
+  });
+});
+
+test("reports a malformed package.json before any fingerprint", async () => {
+  const { paths, profile } = await fixture(await inputs());
+  const archivePath = join(paths.gameRoot, profile.asar.path);
+  const header = (await readFile(archivePath)).toString("latin1");
+  const offset = /"package\.json":\{"size":\d+,"offset":"\d+"/.exec(header)?.[0];
+  if (!offset) throw new Error("missing synthetic package.json entry");
+  await corruptOffset(archivePath, offset.slice(offset.indexOf('"offset"')));
+  const executable = { ...profile.executable, sha256: "0".repeat(64) };
+  expect(await classifyWithProfile(paths, { ...profile, executable })).toEqual({
+    status: "refused",
+    reason: "malformed-input",
+    path: archivePath,
+    detail: expect.stringContaining("invalid packed ASAR entry package.json"),
+  });
+});
+
+test.each([
+  ['"files":', '"xiles":'],
+  ['"package.json":', '"package/json":'],
+])("reports a missing package.json when header edit %s -> %s hides it", async (from, to) => {
+  const { paths, profile } = await fixture(await inputs());
+  const archivePath = join(paths.gameRoot, profile.asar.path);
+  const bytes = await readFile(archivePath);
+  const at = bytes.indexOf(from);
+  if (at < 0) throw new Error("missing synthetic header key");
+  bytes.write(to, at);
+  await writeFile(archivePath, bytes);
+  expect(await classifyWithProfile(paths, profile)).toEqual({
+    status: "refused",
+    reason: "malformed-input",
+    path: archivePath,
+    detail: expect.stringContaining("missing ASAR entry package.json"),
+  });
+});
+
+test("reports the archive fingerprint when a root fault leaves package.json reachable", async () => {
+  const { paths, profile } = await fixture(await inputs(), {
+    transformHeader: (json) => json.replace('{"files":', '{"sixe":0,"files":'),
+  });
+  expect((await classifyWithProfile(paths, profile)).status).toBe("clean");
+  const archivePath = join(paths.gameRoot, profile.asar.path);
+  const bytes = await readFile(archivePath);
+  bytes.write('"size"', bytes.indexOf('"sixe"'));
+  await writeFile(archivePath, bytes);
+  expect(await classifyWithProfile(paths, profile)).toEqual({
+    status: "refused",
+    reason: "fingerprint-mismatch",
+    path: archivePath,
+    detail: expect.stringContaining("whole-file SHA-256 mismatch"),
+    expected: profile.asar.sha256,
+    observed: createHash("sha256").update(bytes).digest("hex"),
+  });
+});
+
+test("reports a non-object package.json entry as missing", async () => {
+  const { paths, profile } = await fixture(await inputs(), {
+    transformHeader: (json) =>
+      JSON.stringify({ files: { ...JSON.parse(json).files, "package.json": null } }),
+  });
+  expect(await classifyWithProfile(paths, profile)).toEqual({
+    status: "refused",
+    reason: "malformed-input",
+    path: join(paths.gameRoot, profile.asar.path),
+    detail: expect.stringContaining("missing ASAR entry package.json"),
+  });
+});
+
+test("reports the archive fingerprint when a package entry gains a stray link", async () => {
+  const { paths, profile } = await fixture(await inputs(), {
+    transformHeader: (json) => json.replace('"package.json":{', '"package.json":{"linq":"a",'),
+  });
+  expect((await classifyWithProfile(paths, profile)).status).toBe("clean");
+  const archivePath = join(paths.gameRoot, profile.asar.path);
+  const bytes = await readFile(archivePath);
+  bytes.write('"link"', bytes.indexOf('"linq"'));
+  await writeFile(archivePath, bytes);
+  expect(await classifyWithProfile(paths, profile)).toEqual({
+    status: "refused",
+    reason: "fingerprint-mismatch",
+    path: archivePath,
+    detail: expect.stringContaining("whole-file SHA-256 mismatch"),
+    expected: profile.asar.sha256,
+    observed: createHash("sha256").update(bytes).digest("hex"),
+  });
+});
+
+test.each([
+  ["an array", () => []],
+  ["an oversized", (entry: object) => ({ ...entry, size: 1.9e9 })],
+  ["an unpacked", (entry: object) => ({ ...entry, unpacked: true })],
+])("reports %s package.json entry as an invalid packed entry", async (_, edit) => {
+  const { paths, profile } = await fixture(await inputs(), {
+    transformHeader: (json) => {
+      const { files } = JSON.parse(json);
+      return JSON.stringify({ files: { ...files, "package.json": edit(files["package.json"]) } });
+    },
+  });
+  expect(await classifyWithProfile(paths, profile)).toEqual({
+    status: "refused",
+    reason: "malformed-input",
+    path: join(paths.gameRoot, profile.asar.path),
+    detail: expect.stringContaining("invalid packed ASAR entry package.json"),
+  });
+});
+
+test("reports the archive fingerprint when a package entry also becomes a directory", async () => {
+  // Accepted divergence: once strict validation finds a header fault, a reachable package's
+  // content diagnostics (integrity, JSON, version) yield to the whole-file fingerprint.
+  const { paths, profile } = await fixture(await inputs());
+  const archivePath = join(paths.gameRoot, profile.asar.path);
+  const bytes = await readFile(archivePath);
+  const at = bytes.indexOf('"integrity":', bytes.indexOf('"package.json":{'));
+  bytes.write('"files"    :', at);
+  await writeFile(archivePath, bytes);
+  expect(await classifyWithProfile(paths, profile)).toEqual({
+    status: "refused",
+    reason: "fingerprint-mismatch",
+    path: archivePath,
+    detail: expect.stringContaining("whole-file SHA-256 mismatch"),
+    expected: profile.asar.sha256,
+    observed: createHash("sha256").update(bytes).digest("hex"),
+  });
+});
+
+test("reports a game version mismatch before any fingerprint", async () => {
+  const { paths, profile } = await fixture(await inputs());
+  const executable = { ...profile.executable, sha256: "0".repeat(64) };
+  expect(
+    await classifyWithProfile(paths, { ...profile, gameVersion: "9.9.9", executable }),
+  ).toEqual({
+    status: "refused",
+    reason: "unsupported-identity",
+    path: join(paths.gameRoot, profile.asar.path),
+    detail: "game version mismatch",
+    expected: "9.9.9",
+    observed: "0.0.1",
   });
 });
 

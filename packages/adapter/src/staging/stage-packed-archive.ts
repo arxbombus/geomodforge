@@ -112,11 +112,12 @@ export async function stagePackedArchive(
     operation = "read locked archive";
     const size = Number(asarSnapshot.size);
     checkValue(profile.asar.sizeBytes, size, "ASAR size");
-    const archive = await readAsar(source, size);
+    const archive = await readAsar(source, size, profile.asar.headerJsonSha256);
     const sources = await readPackedBindings(archive, profile);
     const matches = matchBindings(sources, selectedBindings);
     if (!matches.ok) return { ...changed(), detail: "Selected binding cardinality changed." };
 
+    const editor = archive.copyHeader();
     let offset = size - archive.dataStart;
     const replacements = new Map<string, Buffer>();
     for (const [index, [, payload]] of edits.entries()) {
@@ -135,7 +136,7 @@ export async function stagePackedArchive(
       ) {
         return { ...changed(), detail: `Locked binding range changed for ${entryPath}` };
       }
-      const entry = archive.entryAt(entryPath);
+      const entry = editor.entryAt(entryPath);
       const blockSize = entry.integrity?.blockSize;
       if (blockSize === undefined || !Number.isSafeInteger(blockSize) || blockSize <= 0) {
         throw new Error(`Invalid original block size for ${entryPath}`);
@@ -159,14 +160,14 @@ export async function stagePackedArchive(
     }
 
     if (worker) {
-      const entry = archive.entryAt(workerEntryPath);
+      const entry = editor.entryAt(workerEntryPath);
       if (entry.unpacked !== true || entry.offset !== undefined || entry.files) {
         throw new Error("Expected an unpacked worker file.");
       }
       entry.size = worker.sizeBytes;
       entry.integrity = worker.integrity;
     }
-    const json = Buffer.from(JSON.stringify(archive.header), "utf8");
+    const json = Buffer.from(JSON.stringify(editor.header), "utf8");
     const frame = frameHeader(json);
     const sizeBytes = frame.length + offset;
     if (!Number.isSafeInteger(sizeBytes)) throw new Error("Invalid staged archive length.");

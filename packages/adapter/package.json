@@ -1,0 +1,9 @@
+{
+  "name": "@geoplanetical-modkit/adapter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@geoplanetical-modkit/asar-source": "workspace:*"
+  }
+}

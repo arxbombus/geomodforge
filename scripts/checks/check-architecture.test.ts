@@ -165,7 +165,16 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       "packages/runtime/src/shared/shared.ts": "export const shared = 1;",
       "packages/runtime/src/renderer/session.ts": "export type session = string;",
       "packages/adapter/src/reader.ts": 'import "fs"; import "@electron/asar";',
-      "packages/asar-source/src/reader/read.ts": 'import "node:fs";',
+      "packages/adapter/package.json": JSON.stringify({
+        name: "@geoplanetical-modkit/adapter",
+        dependencies: { "@geoplanetical-modkit/asar-source": "workspace:*" },
+      }),
+      "packages/adapter/src/release/binding-sources.ts":
+        'import "@geoplanetical-modkit/asar-source";',
+      "packages/asar-source/package.json": library("asar-source"),
+      "packages/asar-source/src/index.ts": 'export { read } from "./archive/reader.js";',
+      "packages/asar-source/src/archive/reader.ts":
+        'import "node:crypto"; import "node:util"; import "node:buffer"; import type { FileHandle } from "node:fs/promises"; export const read = 1;',
       "packages/installer/src/target/select.ts": "export const select = 1;",
       "packages/installer/src/platform/write.ts": "export const write = 1;",
     },
@@ -174,6 +183,31 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       expect(acyclic).toEqual({ status: 0, findings: [] });
       expect(acyclic.findings.filter(({ rule }) => rule === "group-cycle")).toEqual([]);
       const cases = [
+        [
+          "packages/adapter/src/sibling.ts",
+          'import "@geoplanetical-modkit/asar-source";',
+          "@geoplanetical-modkit/asar-source",
+          "workspace-dependency",
+        ],
+        [
+          "packages/adapter/src/deep.ts",
+          'import "@geoplanetical-modkit/asar-source/archive/reader";',
+          "@geoplanetical-modkit/asar-source/archive/reader",
+          "foreign-private",
+        ],
+        [
+          "packages/asar-source/src/archive/filesystem.ts",
+          'import { open } from "node:fs/promises";',
+          "node:fs/promises",
+          "host",
+        ],
+        [
+          "packages/asar-source/src/archive/process.ts",
+          'import "node:child_process";',
+          "node:child_process",
+          "host",
+        ],
+        ["packages/asar-source/src/index.ts", 'import "node:crypto";', "node:crypto", "host"],
         [
           "packages/sdk/src/project.ts",
           'export type bad = typeof import("./ui.js");',

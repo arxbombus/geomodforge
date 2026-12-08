@@ -50,8 +50,8 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "bindings/index": ["composition", "source"],
   "bindings/source": ["effect"],
   "release/index": ["composition"],
-  "asar-source/index": ["composition", "reader"],
-  "asar-source/reader": ["effect"],
+  "asar-source/index": ["composition", "archive"],
+  "asar-source/archive": ["effect"],
   "repository/check-architecture": ["composition", "architecture-graph", "architecture-owners"],
   "repository/architecture-graph": ["policy", "architecture-owners"],
   "repository/architecture-owners": ["model"],
@@ -107,6 +107,7 @@ const packageExternal: Readonly<Record<string, readonly externalScope[]>> = {
 };
 
 export const workspaceTargets: Readonly<Record<string, readonly string[]>> = {
+  adapter: ["asar-source"],
   bindings: ["contracts", "asar-source"],
   installer: ["contracts", "asar-source"],
   runtime: ["contracts", "sdk"],
