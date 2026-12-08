@@ -42,6 +42,8 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install dependencies from lockfile
         run: mise run install
+      - name: Check source architecture
+        run: pnpm run build:contracts && mise run check:architecture
       - name: Check tooling
         run: mise run check
       - name: Run source tests

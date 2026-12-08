@@ -41,10 +41,9 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "sdk/project": ["model", "vocabulary"],
   "sdk/vocabulary": ["model"],
   "sdk/ui": ["policy", "project", "gameplay"],
-  "adapter/source": ["effect"],
-  "cli/geomodforge": ["composition", "run-cli"],
-  "cli/run-cli": ["composition"],
-  "cli/run-installer": ["composition"],
+  "cli/geomodforge": ["composition", "commands"],
+  "cli/commands": ["composition", "reporting"],
+  "cli/reporting": ["effect"],
   "runtime/shared": ["model"],
   "runtime/main/entry": [
     "composition",
@@ -73,10 +72,23 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "runtime/worker/entry": ["composition", "shared", "worker/campaign", "worker/treasury"],
   "runtime/worker/campaign": ["policy", "shared"],
   "runtime/worker/treasury": ["policy", "shared"],
-  "installer/index": ["composition", "platform", "target", "staging"],
-  "installer/platform": ["effect"],
-  "installer/target": ["policy"],
-  "installer/staging": ["effect"],
+  "installer/index": ["composition", "operations", "model"],
+  "installer/operations": [
+    "composition",
+    "model",
+    "target",
+    "platform",
+    "platform/files",
+    "staging",
+    "transaction",
+  ],
+  "installer/model": ["model"],
+  "installer/target": ["policy", "model"],
+  "installer/platform": ["composition", "model", "platform/macos"],
+  "installer/platform/macos": ["effect", "model"],
+  "installer/platform/files": ["effect", "model"],
+  "installer/staging": ["effect", "model"],
+  "installer/transaction": ["effect", "model"],
   "authoring/index": ["composition", "model", "project", "project/input", "compile", "package"],
   "authoring/model": ["model"],
   "authoring/project": ["policy", "model"],
@@ -95,6 +107,7 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "asar-source/index": ["composition", "archive"],
   "asar-source/archive": ["effect"],
   "repository/select-specimen": ["composition", "selection", "paths", "inventory"],
+  "repository/trial": ["composition", "paths", "inventory"],
   "repository/selection": ["composition", "paths", "inventory"],
   "repository/paths": ["effect"],
   "repository/inventory": ["effect", "paths"],
@@ -106,7 +119,7 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
 // Each script directory owns only its own groups, so a file name cannot borrow another
 // directory's layer, targets or access.
 const scriptGroups = {
-  qualification: ["select-specimen", "selection", "paths", "inventory"],
+  qualification: ["select-specimen", "selection", "paths", "inventory", "trial"],
   checks: ["check-architecture", "architecture-graph", "architecture-owners"],
 };
 
@@ -116,7 +129,6 @@ const libraryExport = { import: "./dist/index.js", types: "./dist/index.d.ts" };
 const cliBin = { geomodforge: "./dist/geomodforge.js" };
 
 export function entrySpec(pkg: string) {
-  if (pkg === "adapter") return { sources: [] };
   if (pkg === "cli") return { sources: ["geomodforge.ts"], bin: cliBin, forbidMain: true };
   if (pkg === "runtime")
     return { sources: runtimeRealms.map((realm) => `${realm}/entry.ts`), forbidMain: true };
@@ -137,6 +149,7 @@ const testExternal: readonly externalScope[] = [
 ];
 
 const checkerAccess: Readonly<Record<string, Pick<owner, "node" | "external">>> = {
+  trial: { node: ["node:child_process", "node:fs/promises", "node:os", "node:path", "node:util"] },
   "check-architecture": {
     node: true,
     external: [
@@ -153,8 +166,22 @@ const checkerAccess: Readonly<Record<string, Pick<owner, "node" | "external">>> 
   "checks-test": { node: true, external: [{ ...rootDevelopment, spellings: ["vitest"] }] },
 };
 
+const installerNode: Readonly<Record<string, readonly string[]>> = {
+  operations: ["node:path"],
+  "platform/macos": [
+    "node:child_process",
+    "node:crypto",
+    "node:fs",
+    "node:fs/promises",
+    "node:path",
+    "node:util",
+  ],
+  "platform/files": ["node:crypto", "node:fs", "node:fs/promises", "node:os", "node:path"],
+  staging: ["node:buffer", "node:crypto", "node:fs", "node:fs/promises", "node:path"],
+  transaction: ["node:crypto", "node:fs", "node:fs/promises", "node:path"],
+};
+
 const packageExternal: Readonly<Record<string, readonly externalScope[]>> = {
-  adapter: [{ ...rootDevelopment, spellings: ["@electron/asar"] }],
   sdk: [{ ...ownProduction, typeOnly: true, spellings: ["@solidjs/web"] }],
   cli: [ownProduction],
 };
@@ -172,7 +199,6 @@ const authoringAccess: Readonly<Record<string, Pick<owner, "node" | "external">>
 };
 
 export const workspaceTargets: Readonly<Record<string, readonly string[]>> = {
-  adapter: ["asar-source", "contracts"],
   bindings: ["contracts", "asar-source"],
   installer: ["contracts", "asar-source"],
   runtime: ["contracts", "sdk"],
@@ -244,13 +270,12 @@ export function identifyOwner(path: string): owner | undefined {
     pkg === "runtime" && runtimeRealms.some((name) => name === segments[0])
       ? segments[0]
       : undefined;
-  let group =
-    pkg === "adapter"
-      ? "source"
-      : pkg === "runtime" && realm
-        ? segments.slice(0, 2).join("/")
-        : (segments[0] ?? "");
+  let group = pkg === "runtime" && realm ? segments.slice(0, 2).join("/") : (segments[0] ?? "");
   if (pkg === "authoring" && module === "project/input") group = module;
+  if (pkg === "installer" && group === "platform") {
+    const nested = segments.slice(0, 2).join("/");
+    if (groups[`installer/${nested}`]) group = nested;
+  }
   if (pkg === "repository") {
     if (!path.startsWith("scripts/") && !/^[^/]+\.config\./.test(path)) return undefined;
     if (path === "scripts/test-support/platform-gates.ts") {
@@ -314,8 +339,9 @@ export function identifyOwner(path: string): owner | undefined {
     node:
       pkg === "release" && (group === "agreement" || group === "image")
         ? ["node:buffer", "node:crypto"]
-        : ["adapter", "cli"].includes(pkg) ||
-          (layer === "effect" && ["asar-source", "bindings", "installer"].includes(pkg)),
+        : pkg === "installer"
+          ? (installerNode[group] ?? false)
+          : pkg === "cli" || (layer === "effect" && ["asar-source", "bindings"].includes(pkg)),
     ...(pkg === "bindings" && group === "source"
       ? { external: [{ ...ownProduction, spellings: ["@electron/asar"] }] }
       : {}),

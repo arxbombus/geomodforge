@@ -25,7 +25,10 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
   if (source.package === "repository" && source.group === "selection") {
     return target.package === "contracts" && typeOnly;
   }
-  if (source.package === "repository" && source.group === "architecture-owners") {
+  if (
+    source.package === "repository" &&
+    ["architecture-owners", "paths", "select-specimen", "trial"].includes(source.group)
+  ) {
     return target.package === "contracts" && !typeOnly;
   }
   if (source.kind === "consumer") return true;
@@ -34,8 +37,6 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
   }
   if (!workspaceTargets[source.package]?.includes(target.package)) return false;
   if (target.package === "asar-source") {
-    if (source.package === "adapter")
-      return path === "packages/adapter/src/release/binding-sources.ts";
     return source.package === "bindings" ? source.group === "source" : source.group === "staging";
   }
   if (source.package === "runtime" && target.package === "sdk") {
@@ -238,7 +239,7 @@ export function evaluateManifests(
   manifests: ReadonlyMap<string, manifest>,
   files: ReadonlyMap<string, owner>,
 ) {
-  const workspace = new Map<string, string>([[`${libraryPrefix}adapter`, "adapter"]]);
+  const workspace = new Map<string, string>();
   const entries = new Map<string, string>();
   const findings: finding[] = [];
   for (const [pkg, metadata] of manifests) {

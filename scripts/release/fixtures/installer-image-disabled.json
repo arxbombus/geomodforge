@@ -1,0 +1,444 @@
+{
+  "pack": {
+    "key": {
+      "build": {
+        "keyVersion": 1,
+        "gameVersion": "1.2.2",
+        "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+        "target": { "platform": "darwin", "arch": "arm64" },
+        "pristine": {
+          "asar": {
+            "sizeBytes": 3923638103,
+            "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+          },
+          "worker": {
+            "sizeBytes": 21630123,
+            "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+          },
+          "executable": {
+            "sizeBytes": 53504,
+            "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+          },
+          "plist": {
+            "sizeBytes": 3862,
+            "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+          },
+          "seal": {
+            "sizeBytes": 21320,
+            "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+          }
+        }
+      },
+      "generatorRevision": "5",
+      "bindingSchemaVersion": 1
+    },
+    "boot": {
+      "hooks": [
+        {
+          "id": "main-scheme",
+          "slot": "main-scheme",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/main.js" },
+          "operation": "verify",
+          "startByte": 2,
+          "endByte": 3,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "main-game-window",
+          "slot": "main-game-window",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/main.js" },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 6,
+          "endByte": 7,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "main-mod-snapshot",
+          "slot": "main-mod-snapshot",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/main.js" },
+          "operation": "replace",
+          "startByte": 10,
+          "endByte": 11,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "preload-desktop",
+          "slot": "preload-desktop",
+          "group": "boot",
+          "realm": "preload",
+          "source": { "kind": "packed", "path": "electron/preload.js" },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 14,
+          "endByte": 15,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-shell",
+          "slot": "renderer-shell",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 18,
+          "endByte": 19,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "main-presentation",
+          "slot": "main-presentation",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/mods/mod-registry.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 22,
+          "endByte": 23,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager",
+          "slot": "renderer-manager",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "replace",
+          "startByte": 26,
+          "endByte": 27,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager-outlet",
+          "slot": "renderer-manager-outlet",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 30,
+          "endByte": 31,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager-atelier",
+          "slot": "renderer-manager-atelier",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 34,
+          "endByte": 35,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager-close",
+          "slot": "renderer-manager-close",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 38,
+          "endByte": 39,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "mod-protocol",
+          "slot": "mod-protocol",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/mods/mod-protocol.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 42,
+          "endByte": 43,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "script-csp",
+          "slot": "script-csp",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/index.html" },
+          "operation": "replace",
+          "startByte": 46,
+          "endByte": 47,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "style-csp",
+          "slot": "style-csp",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/index.html" },
+          "operation": "replace",
+          "startByte": 50,
+          "endByte": 51,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "worker-entry",
+          "slot": "worker-entry",
+          "group": "boot",
+          "realm": "worker",
+          "source": {
+            "kind": "loose-worker",
+            "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+          },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 54,
+          "endByte": 55,
+          "expectedBytes": "eA=="
+        }
+      ],
+      "symbolSlots": {},
+      "unpackedEvidence": []
+    },
+    "capabilities": {}
+  },
+  "report": {
+    "key": {
+      "build": {
+        "keyVersion": 1,
+        "gameVersion": "1.2.2",
+        "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+        "target": { "platform": "darwin", "arch": "arm64" },
+        "pristine": {
+          "asar": {
+            "sizeBytes": 3923638103,
+            "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+          },
+          "worker": {
+            "sizeBytes": 21630123,
+            "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+          },
+          "executable": {
+            "sizeBytes": 53504,
+            "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+          },
+          "plist": {
+            "sizeBytes": 3862,
+            "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+          },
+          "seal": {
+            "sizeBytes": 21320,
+            "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+          }
+        }
+      },
+      "generatorRevision": "5",
+      "bindingSchemaVersion": 1
+    },
+    "bootstrap": { "kind": "available" },
+    "capabilities": { "treasury": { "kind": "unavailable" } }
+  },
+  "realms": [
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "main"
+      },
+      "code": "runtime",
+      "snippets": {
+        "main-game-window": "!",
+        "main-mod-snapshot": "!",
+        "main-presentation": "!",
+        "mod-protocol": "!"
+      },
+      "receipt": {
+        "treasury": "unavailable",
+        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "helpers": [],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    },
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "preload"
+      },
+      "code": "runtime",
+      "snippets": { "preload-desktop": "!" },
+      "receipt": {
+        "treasury": "unavailable",
+        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "helpers": [],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    },
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "renderer"
+      },
+      "code": "runtime",
+      "snippets": {
+        "renderer-shell": "!",
+        "renderer-manager": "!",
+        "renderer-manager-outlet": "!",
+        "renderer-manager-atelier": "!",
+        "renderer-manager-close": "!",
+        "script-csp": "!",
+        "style-csp": "!"
+      },
+      "receipt": {
+        "treasury": "unavailable",
+        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "helpers": [],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    },
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "worker"
+      },
+      "code": "runtime",
+      "snippets": { "worker-entry": "!" },
+      "receipt": {
+        "treasury": "unavailable",
+        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "helpers": [],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    }
+  ]
+}

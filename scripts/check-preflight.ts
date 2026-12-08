@@ -1,39 +1,65 @@
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  classifyPreflight,
-  verifyMacBaseline,
-} from "../packages/adapter/src/release/read-only-preflight.ts";
+  installerDiagnostic,
+  installerFlag,
+  installerTargetClass,
+  macBundleName,
+  qualificationRefusal,
+  resultKind,
+} from "@geomodforge/contracts";
+import { status } from "@geomodforge/installer";
 
-let baseline = process.argv.includes("--mac-baseline");
+const baseline = process.argv.includes("--mac-baseline");
 try {
   const { values } = parseArgs({
     options: {
       "mac-baseline": { type: "boolean" },
       "game-root": { type: "string" },
-      "manifest-path": { type: "string" },
+      [installerFlag.manifest]: { type: "string" },
     },
   });
   const gameRoot = values["game-root"];
-  const manifestPath = values["manifest-path"];
+  const manifestPath = values[installerFlag.manifest];
   if (!gameRoot || !manifestPath)
-    throw new Error("Usage: check-preflight.ts --game-root <path> --manifest-path <path>");
-  baseline = values["mac-baseline"] === true;
-  if (baseline) {
-    const result = await verifyMacBaseline({ gameRoot, manifestPath });
-    if ("reason" in result) {
-      console.error(result.reason);
-      process.exitCode = 1;
-    } else {
-      console.log(JSON.stringify(result));
+    throw new Error(
+      `Usage: check-preflight.ts --game-root <path> --${installerFlag.manifest} <path>`,
+    );
+  const result = await status({ bundlePath: join(gameRoot, macBundleName), manifestPath });
+  if (!baseline) console.log(JSON.stringify(result, null, 2));
+  if (
+    result.kind === resultKind.ok &&
+    result.value.classification === installerTargetClass.pristine &&
+    !result.diagnostics.length
+  ) {
+    if (baseline) {
+      const { build, asarHeaderSha256 } = result.value;
+      console.log(JSON.stringify({ build, asarHeaderSha256 }));
     }
   } else {
-    const result = await classifyPreflight({ gameRoot, manifestPath });
-    console.log(JSON.stringify(result, null, 2));
-    process.exitCode = result.status === "clean" ? 0 : 1;
+    if (baseline) {
+      const refusals = {
+        [installerDiagnostic.identity]: qualificationRefusal.unsupported,
+        [installerDiagnostic.unsupported]: qualificationRefusal.unsupported,
+        [installerDiagnostic.integrity]: qualificationRefusal.integrity,
+        [installerDiagnostic.fingerprint]: qualificationRefusal.fingerprint,
+        [installerDiagnostic.missing]: qualificationRefusal.missing,
+        [installerDiagnostic.changed]: qualificationRefusal.changed,
+        [installerDiagnostic.malformed]: qualificationRefusal.malformed,
+      };
+      const code =
+        result.kind === resultKind.ok ? result.diagnostics[0]?.code : result.diagnostic.code;
+      console.error(
+        code
+          ? (refusals[code as keyof typeof refusals] ?? qualificationRefusal.unreadable)
+          : qualificationRefusal.fingerprint,
+      );
+      const details = result.kind === resultKind.ok ? result.diagnostics : [result.diagnostic];
+      if (details.length) console.error(JSON.stringify(details));
+    }
+    process.exitCode = 1;
   }
 } catch (error) {
-  console.error(
-    baseline ? "malformed-input" : error instanceof Error ? error.message : String(error),
-  );
+  console.error(baseline ? qualificationRefusal.malformed : String(error));
   process.exitCode = 1;
 }

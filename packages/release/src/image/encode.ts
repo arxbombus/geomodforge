@@ -7,23 +7,15 @@ import {
   bindingSource,
   canonicalJson,
   capabilityId,
-  effectiveEditPosition,
+  compareEdits,
   macHeader,
   pristineRole,
   type releaseGuard,
   type releaseImage,
+  releaseRevisionPreimage,
   releaseRoleOrder,
 } from "@geomodforge/contracts";
 import type { acceptedRelease } from "../agreement/check.js";
-
-function compare(a: bindingHook, b: bindingHook) {
-  return (
-    effectiveEditPosition(a) - effectiveEditPosition(b) ||
-    Number(b.operation === bindingOperation.insert) -
-      Number(a.operation === bindingOperation.insert) ||
-    (a.id < b.id ? -1 : Number(a.id > b.id))
-  );
-}
 
 export function encodeImage({
   key,
@@ -59,7 +51,7 @@ export function encodeImage({
         headerSha256: macHeader,
         members: [...packed.keys()].sort().map((member) => ({
           member,
-          guards: (packed.get(member) ?? []).sort(compare).map(guard),
+          guards: (packed.get(member) ?? []).sort(compareEdits).map(guard),
         })),
       };
     if (role === pristineRole.worker)
@@ -67,7 +59,7 @@ export function encodeImage({
         role,
         guards: hooks
           .filter((hook) => hook.source.kind === bindingSource.looseWorker)
-          .sort(compare)
+          .sort(compareEdits)
           .map(guard),
       };
     return { role };
@@ -79,7 +71,9 @@ export function encodeImage({
     roles,
     helpers,
   };
-  const payloadRevision = createHash("sha256").update(canonicalJson(envelope)).digest("hex");
+  const payloadRevision = createHash("sha256")
+    .update(releaseRevisionPreimage(envelope))
+    .digest("hex");
   const image: releaseImage = { ...envelope, identity: { ...envelope.identity, payloadRevision } };
   return new TextEncoder().encode(`${canonicalJson(image)}\n`);
 }

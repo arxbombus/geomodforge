@@ -9,6 +9,8 @@
     "geomodforge": "./dist/geomodforge.js"
   },
   "dependencies": {
+    "@geomodforge/contracts": "workspace:*",
+    "@geomodforge/installer": "workspace:*",
     "ansis": "4.5.0",
     "gunshi": "0.37.3"
   }

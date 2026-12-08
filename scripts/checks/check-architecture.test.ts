@@ -65,7 +65,11 @@ test("AC3: forbidden layer, group, realm and foreign private edges", () => {
       "packages/runtime/src/renderer/session.ts",
       "realm",
     ],
-    ["packages/installer/src/target/index.ts", "packages/installer/src/platform/index.ts", "layer"],
+    [
+      "packages/installer/src/target/index.ts",
+      "packages/installer/src/platform/macos/index.ts",
+      "layer",
+    ],
     ["packages/cli/tests/read.test.ts", "packages/sdk/tests/helper.ts", "foreign-private"],
     ["packages/cli/tests/read.test.ts", "packages/sdk/src/project.ts", "foreign-private"],
   ] as const) {
@@ -106,7 +110,8 @@ test("AC3: production scan resolves inherited aliases from their defining direct
       "config/base.json":
         '{"compilerOptions":{"paths":{"private-target":["../packages/installer/src/target/select.js"]}}}',
       "packages/installer/package.json": library("installer"),
-      "packages/installer/src/index.ts": 'export { select } from "./target/select.js";',
+      "packages/installer/src/index.ts": 'export { select } from "./operations/index.js";',
+      "packages/installer/src/operations/index.ts": 'export { select } from "../target/select.js";',
       "packages/installer/src/target/select.ts": "export const select = 1;",
       "scripts/consumer.ts": "export const allowed = 1;",
     },
@@ -173,14 +178,11 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       "packages/runtime/src/preload/entry.ts": 'import "../shared/shared.js";',
       "packages/runtime/src/shared/shared.ts": "export const shared = 1;",
       "packages/runtime/src/renderer/session.ts": "export type session = string;",
-      "packages/adapter/src/reader.ts": 'import "fs"; import "@electron/asar";',
-      "packages/adapter/package.json": JSON.stringify({
-        name: "@geomodforge/adapter",
-        dependencies: {
-          "@geomodforge/asar-source": "workspace:*",
-        },
+      "packages/installer/package.json": library("installer", {
+        "@geomodforge/asar-source": "workspace:*",
       }),
-      "packages/adapter/src/release/binding-sources.ts": 'import "@geomodforge/asar-source";',
+      "packages/installer/src/index.ts": "export const status = 1;",
+      "packages/installer/src/staging/archive.ts": 'import "@geomodforge/asar-source";',
       "packages/bindings/package.json": library("bindings", { "@electron/asar": "4.3.4" }),
       "packages/bindings/src/index.ts": "export const generate = 1;",
       "packages/bindings/src/source/macos/path.ts": 'import "@electron/asar";',
@@ -189,7 +191,7 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       "packages/asar-source/src/archive/reader.ts":
         'import "node:crypto"; import "node:util"; import "node:buffer"; import type { FileHandle } from "node:fs/promises"; export const read = 1;',
       "packages/installer/src/target/select.ts": "export const select = 1;",
-      "packages/installer/src/platform/write.ts": "export const write = 1;",
+      "packages/installer/src/platform/macos/write.ts": "export const write = 1;",
     },
     (root) => {
       const acyclic = scanArchitecture(root);
@@ -197,7 +199,7 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       expect(acyclic.findings.filter(({ rule }) => rule === "group-cycle")).toEqual([]);
       const cases = [
         [
-          "packages/adapter/src/alternate.ts",
+          "packages/installer/src/staging/alternate.ts",
           'import "@geomodforge/bindings";',
           "@geomodforge/bindings",
           "workspace-dependency",
@@ -215,13 +217,13 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
           "host",
         ],
         [
-          "packages/adapter/src/sibling.ts",
+          "packages/installer/src/operations/sibling.ts",
           'import "@geomodforge/asar-source";',
           "@geomodforge/asar-source",
           "workspace-dependency",
         ],
         [
-          "packages/adapter/src/deep.ts",
+          "packages/installer/src/staging/deep.ts",
           'import "@geomodforge/asar-source/archive/reader";',
           "@geomodforge/asar-source/archive/reader",
           "foreign-private",
@@ -260,9 +262,15 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
         ["packages/runtime/src/shared/shared.ts", 'import "node:fs";', "node:fs", "host"],
         ["packages/runtime/src/shared/bare.ts", 'require("fs");', "fs", "host"],
         [
+          "packages/installer/src/target/read.ts",
+          'import "@geomodforge/asar-source";',
+          "@geomodforge/asar-source",
+          "workspace-dependency",
+        ],
+        [
           "packages/installer/src/target/select.ts",
-          'import "../platform/write.js";',
-          "../platform/write.js",
+          'import "../platform/macos/write.js";',
+          "../platform/macos/write.js",
           "layer",
         ],
         [
@@ -601,9 +609,10 @@ test("SDK allows type-only web imports from its production dependency", () => {
   );
 });
 
-test("qualification tooling may use only the contracts root type and its assigned groups", () => {
+test("qualification tooling may use the contracts root with assigned type and runtime access", () => {
   const contracts = "@geomodforge/contracts";
   const selection = "scripts/qualification/selection.ts";
+  const paths = "scripts/qualification/paths.ts";
   withTree(
     {
       "package.json": JSON.stringify({
@@ -612,15 +621,17 @@ test("qualification tooling may use only the contracts root type and its assigne
       }),
       "packages/contracts/package.json": library("contracts"),
       "packages/contracts/src/index.ts": "export type gameBuildKey = string;",
-      "packages/adapter/package.json": '{"name":"@geomodforge/adapter"}',
-      "packages/adapter/src/release/read-only-preflight.ts": "export {};",
+      "packages/installer/package.json": library("installer"),
+      "packages/installer/src/index.ts": "export {};",
+      "packages/installer/src/operations/status.ts": "export {}; ",
       "scripts/check-preflight.ts": "export {};",
+      [paths]: `import { macBundleName } from "${contracts}";`,
       [selection]: [
         `import type { gameBuildKey } from "${contracts}";`,
         `import "${contracts}";`,
         `import type { gameBuildKey as deep } from "${contracts}/build";`,
         'import "../check-preflight.ts";',
-        'import "../../packages/adapter/src/release/read-only-preflight.ts";',
+        'import "../../packages/installer/src/operations/status.ts";',
       ].join("\n"),
     },
     (root) => {
@@ -634,6 +645,9 @@ test("qualification tooling may use only the contracts root type and its assigne
       );
       expect(scanArchitecture(root).findings).not.toContainEqual(
         expect.objectContaining({ path: selection, line: 1 }),
+      );
+      expect(scanArchitecture(root).findings).not.toContainEqual(
+        expect.objectContaining({ path: paths }),
       );
     },
   );

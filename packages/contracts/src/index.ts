@@ -54,25 +54,40 @@ export type {
 } from "./build/identity.js";
 export { gameArch, gamePlatform, gameStore, pristineRole } from "./build/identity.js";
 export {
+  installerCommand,
+  installerDiagnostic,
+  installerFlag,
+  installerGameState,
+  installerTargetClass,
+  isBackupComponent,
+  macBundleName,
+  qualificationRefusal,
+  specimenRootEnvironment,
+  transactionPrefix,
+} from "./build/installer.js";
+export {
   asarBasename,
   helperMembers,
   macBuild,
   macHeader,
+  macManifestName,
   macMember,
   macRolePaths,
   macUnpackedPrefix,
   macWorkerBasename,
 } from "./build/macos-steam-1-2-2.js";
 export {
+  isStableRuntimeVersion,
   releaseCode,
   type releaseGuard,
   type releaseImage,
   releaseImageFilename,
+  releaseRevisionPreimage,
   releaseRoleOrder,
   type releaseRoleRecord,
 } from "./build/release-image.js";
 export { bindingSlotLayout } from "./build/slot-layout.js";
-export { effectiveEditPosition, writesConflict } from "./build/write-conflict.js";
+export { compareEdits, effectiveEditPosition, writesConflict } from "./build/write-conflict.js";
 export type { diagnostic, diagnosticCode, evidence, fact } from "./diagnostics/diagnostic.js";
 export { diagnosticSeverity, diagnosticStage, evidenceKind } from "./diagnostics/diagnostic.js";
 export type { result } from "./diagnostics/result.js";

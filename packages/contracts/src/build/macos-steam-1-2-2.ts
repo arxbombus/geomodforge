@@ -28,6 +28,7 @@ export const macBuild = {
     },
   },
 } as const satisfies gameBuildKey;
+export const macManifestName = `appmanifest_${macBuild.store.appId}.acf`;
 export const macHeader = "23a82225dba6af5b36839130daeff527bcf4048c30836b01e5254b9f08d16fa5";
 
 export const macWorkerBasename = "simulation-worker.bundle.js";

@@ -20,6 +20,7 @@ export default defineConfig([
     dts: false,
   })),
   {
+    name: "cli",
     entry: { geomodforge: "packages/cli/src/geomodforge.ts" },
     outDir: "packages/cli/dist",
     format: ["esm"],
@@ -29,7 +30,7 @@ export default defineConfig([
     sourcemap: true,
     outExtensions: () => ({ js: ".js" }),
     tsconfig: "packages/cli/tsconfig.json",
-    external: [/^gunshi(\/|$)/, /^ansis(\/|$)/],
+    external: [/^@geomodforge\//, /^gunshi(\/|$)/, /^ansis(\/|$)/],
     dts: false,
   },
 ]);

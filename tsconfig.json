@@ -8,13 +8,14 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["*.config.ts", "scripts/**/*.ts", "packages/adapter/src/**/*.ts"],
+  "include": ["*.config.ts", "scripts/**/*.ts"],
   "exclude": [
     "**/dist/**",
     "**/.cache/**",
     "scripts/playground/**",
     "scripts/checks/check-architecture.test.ts",
     "scripts/release/real-image.test.ts",
+    "scripts/release/installer-vector.test.ts",
     "scripts/release/sequencer.test.ts",
     "scripts/qualification/select-specimen.test.ts"
   ]

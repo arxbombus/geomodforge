@@ -1,6 +1,12 @@
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+import {
+  isBackupComponent,
+  macBundleName,
+  macManifestName,
+  transactionPrefix,
+} from "@geomodforge/contracts";
 
 export type role = "command" | "baseline" | "vendor" | "fixtures" | "pristine" | "trial";
 
@@ -19,12 +25,12 @@ export function formatRefusal(error: unknown) {
   return error instanceof Refusal ? `${error.code} ${error.role}` : "unreadable-input command";
 }
 
-export const bundleName = "Geoplanetical.app";
-export const manifestName = "appmanifest_940230.acf";
+export const bundleName = macBundleName;
+export const manifestName = macManifestName;
 export const masterName = "master-27160664";
 
 export function rejectBackup(path: string, role: role) {
-  if (path.split(sep).some((name) => name.toLowerCase().endsWith("_backup"))) {
+  if (path.split(sep).some(isBackupComponent)) {
     throw new Refusal("backup-path", role);
   }
 }
@@ -123,7 +129,7 @@ export async function vendorLayout(input: string) {
   const manifestPath = join(root, manifestName);
   for (const dir of [root, common, gameRoot, bundle]) await fixedPath(dir, "vendor", true);
   await fixedPath(manifestPath, "vendor", false);
-  if ((await readdir(gameRoot)).some((name) => name.startsWith(".geomodforge-transaction-"))) {
+  if ((await readdir(gameRoot)).some((name) => name.startsWith(transactionPrefix))) {
     throw new Refusal("unexpected-layout", "vendor");
   }
   return { gameRoot, bundle, manifestPath };

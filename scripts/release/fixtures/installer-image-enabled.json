@@ -1,0 +1,995 @@
+{
+  "pack": {
+    "key": {
+      "build": {
+        "keyVersion": 1,
+        "gameVersion": "1.2.2",
+        "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+        "target": { "platform": "darwin", "arch": "arm64" },
+        "pristine": {
+          "asar": {
+            "sizeBytes": 3923638103,
+            "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+          },
+          "worker": {
+            "sizeBytes": 21630123,
+            "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+          },
+          "executable": {
+            "sizeBytes": 53504,
+            "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+          },
+          "plist": {
+            "sizeBytes": 3862,
+            "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+          },
+          "seal": {
+            "sizeBytes": 21320,
+            "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+          }
+        }
+      },
+      "generatorRevision": "5",
+      "bindingSchemaVersion": 1
+    },
+    "boot": {
+      "hooks": [
+        {
+          "id": "main-scheme",
+          "slot": "main-scheme",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/main.js" },
+          "operation": "verify",
+          "startByte": 2,
+          "endByte": 3,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "main-game-window",
+          "slot": "main-game-window",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/main.js" },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 6,
+          "endByte": 7,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "main-mod-snapshot",
+          "slot": "main-mod-snapshot",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/main.js" },
+          "operation": "replace",
+          "startByte": 10,
+          "endByte": 11,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "preload-desktop",
+          "slot": "preload-desktop",
+          "group": "boot",
+          "realm": "preload",
+          "source": { "kind": "packed", "path": "electron/preload.js" },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 14,
+          "endByte": 15,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-shell",
+          "slot": "renderer-shell",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 18,
+          "endByte": 19,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "main-presentation",
+          "slot": "main-presentation",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/mods/mod-registry.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 22,
+          "endByte": 23,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager",
+          "slot": "renderer-manager",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "replace",
+          "startByte": 26,
+          "endByte": 27,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager-outlet",
+          "slot": "renderer-manager-outlet",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 30,
+          "endByte": 31,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager-atelier",
+          "slot": "renderer-manager-atelier",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 34,
+          "endByte": 35,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "renderer-manager-close",
+          "slot": "renderer-manager-close",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 38,
+          "endByte": 39,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "mod-protocol",
+          "slot": "mod-protocol",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/mods/mod-protocol.js" },
+          "operation": "insert",
+          "side": "after",
+          "startByte": 42,
+          "endByte": 43,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "script-csp",
+          "slot": "script-csp",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/index.html" },
+          "operation": "replace",
+          "startByte": 46,
+          "endByte": 47,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "style-csp",
+          "slot": "style-csp",
+          "group": "boot",
+          "realm": "renderer",
+          "source": { "kind": "packed", "path": "renderer/index.html" },
+          "operation": "replace",
+          "startByte": 50,
+          "endByte": 51,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "worker-entry",
+          "slot": "worker-entry",
+          "group": "boot",
+          "realm": "worker",
+          "source": {
+            "kind": "loose-worker",
+            "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+          },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 54,
+          "endByte": 55,
+          "expectedBytes": "eA=="
+        }
+      ],
+      "symbolSlots": {},
+      "unpackedEvidence": []
+    },
+    "capabilities": {
+      "treasury": {
+        "hooks": [
+          {
+            "id": "main-worker-scripts",
+            "slot": "main-worker-scripts",
+            "group": "treasury",
+            "realm": "main",
+            "source": { "kind": "packed", "path": "electron/main.js" },
+            "operation": "replace",
+            "startByte": 58,
+            "endByte": 59,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "preload-worker-port",
+            "slot": "preload-worker-port",
+            "group": "treasury",
+            "realm": "preload",
+            "source": { "kind": "packed", "path": "electron/preload.js" },
+            "operation": "verify",
+            "startByte": 62,
+            "endByte": 63,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "renderer-session",
+            "slot": "renderer-session",
+            "group": "treasury",
+            "realm": "renderer",
+            "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+            "operation": "verify",
+            "startByte": 66,
+            "endByte": 67,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "renderer-native-calls",
+            "slot": "renderer-native-calls",
+            "group": "treasury",
+            "realm": "renderer",
+            "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+            "operation": "verify",
+            "startByte": 70,
+            "endByte": 71,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "renderer-promotion",
+            "slot": "renderer-promotion",
+            "group": "treasury",
+            "realm": "renderer",
+            "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+            "operation": "replace",
+            "startByte": 74,
+            "endByte": 75,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-campaign-boot",
+            "slot": "worker-campaign-boot",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "replace",
+            "startByte": 78,
+            "endByte": 79,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-enrollment",
+            "slot": "worker-enrollment",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 82,
+            "endByte": 83,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-api",
+            "slot": "worker-api",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "replace",
+            "startByte": 86,
+            "endByte": 87,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-registration",
+            "slot": "worker-registration",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 90,
+            "endByte": 91,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-status",
+            "slot": "worker-status",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "replace",
+            "startByte": 94,
+            "endByte": 95,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-command",
+            "slot": "worker-command",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "insert",
+            "side": "before",
+            "startByte": 98,
+            "endByte": 99,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-player",
+            "slot": "worker-player",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 102,
+            "endByte": 103,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-cash",
+            "slot": "worker-cash",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 106,
+            "endByte": 107,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-grid",
+            "slot": "worker-grid",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 110,
+            "endByte": 111,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-credit",
+            "slot": "worker-credit",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 114,
+            "endByte": 115,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-debit",
+            "slot": "worker-debit",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 118,
+            "endByte": 119,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-rules",
+            "slot": "worker-rules",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 122,
+            "endByte": 123,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-day-dispatch",
+            "slot": "worker-day-dispatch",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 126,
+            "endByte": 127,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-notice",
+            "slot": "worker-notice",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 130,
+            "endByte": 131,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "main-scanner-read",
+            "slot": "main-scanner-read",
+            "group": "treasury",
+            "realm": "main",
+            "source": { "kind": "packed", "path": "electron/mods/mod-scanner.js" },
+            "operation": "replace",
+            "startByte": 134,
+            "endByte": 135,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "main-scanner-source",
+            "slot": "main-scanner-source",
+            "group": "treasury",
+            "realm": "main",
+            "source": { "kind": "packed", "path": "electron/mods/mod-scanner.js" },
+            "operation": "replace",
+            "startByte": 138,
+            "endByte": 139,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-enrollment-data",
+            "slot": "worker-enrollment-data",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "replace",
+            "startByte": 142,
+            "endByte": 143,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-command-invoke",
+            "slot": "worker-command-invoke",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "replace",
+            "startByte": 146,
+            "endByte": 147,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-sovereign",
+            "slot": "worker-sovereign",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 150,
+            "endByte": 151,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-account",
+            "slot": "worker-account",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 154,
+            "endByte": 155,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-budget-account",
+            "slot": "worker-budget-account",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 158,
+            "endByte": 159,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-funding",
+            "slot": "worker-funding",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 162,
+            "endByte": 163,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-from-units",
+            "slot": "worker-from-units",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 166,
+            "endByte": 167,
+            "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-bounds",
+            "slot": "worker-bounds",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "verify",
+            "startByte": 170,
+            "endByte": 171,
+            "expectedBytes": "eA=="
+          }
+        ],
+        "symbolSlots": {},
+        "unpackedEvidence": [
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-node-worker.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process-manager.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ],
+        "workerLedger": {}
+      }
+    }
+  },
+  "report": {
+    "key": {
+      "build": {
+        "keyVersion": 1,
+        "gameVersion": "1.2.2",
+        "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+        "target": { "platform": "darwin", "arch": "arm64" },
+        "pristine": {
+          "asar": {
+            "sizeBytes": 3923638103,
+            "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+          },
+          "worker": {
+            "sizeBytes": 21630123,
+            "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+          },
+          "executable": {
+            "sizeBytes": 53504,
+            "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+          },
+          "plist": {
+            "sizeBytes": 3862,
+            "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+          },
+          "seal": {
+            "sizeBytes": 21320,
+            "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+          }
+        }
+      },
+      "generatorRevision": "5",
+      "bindingSchemaVersion": 1
+    },
+    "bootstrap": { "kind": "available" },
+    "capabilities": { "treasury": { "kind": "available" } }
+  },
+  "realms": [
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "main"
+      },
+      "code": "runtime",
+      "snippets": {
+        "main-game-window": "!",
+        "main-mod-snapshot": "!",
+        "main-presentation": "!",
+        "mod-protocol": "!",
+        "main-worker-scripts": "!",
+        "main-scanner-read": "!",
+        "main-scanner-source": "!"
+      },
+      "receipt": {
+        "treasury": "available",
+        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "helpers": [
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-node-worker.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process-manager.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    },
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "preload"
+      },
+      "code": "runtime",
+      "snippets": { "preload-desktop": "!" },
+      "receipt": {
+        "treasury": "available",
+        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "helpers": [
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-node-worker.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process-manager.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    },
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "renderer"
+      },
+      "code": "runtime",
+      "snippets": {
+        "renderer-shell": "!",
+        "renderer-manager": "!",
+        "renderer-manager-outlet": "!",
+        "renderer-manager-atelier": "!",
+        "renderer-manager-close": "!",
+        "script-csp": "!",
+        "style-csp": "!",
+        "renderer-promotion": "!"
+      },
+      "receipt": {
+        "treasury": "available",
+        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "helpers": [
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-node-worker.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process-manager.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    },
+    {
+      "label": {
+        "key": {
+          "build": {
+            "keyVersion": 1,
+            "gameVersion": "1.2.2",
+            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
+            "target": { "platform": "darwin", "arch": "arm64" },
+            "pristine": {
+              "asar": {
+                "sizeBytes": 3923638103,
+                "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+              },
+              "worker": {
+                "sizeBytes": 21630123,
+                "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+              },
+              "executable": {
+                "sizeBytes": 53504,
+                "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+              },
+              "plist": {
+                "sizeBytes": 3862,
+                "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+              },
+              "seal": {
+                "sizeBytes": 21320,
+                "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+              }
+            }
+          },
+          "generatorRevision": "5",
+          "bindingSchemaVersion": 1
+        },
+        "realm": "worker"
+      },
+      "code": "runtime",
+      "snippets": {
+        "worker-entry": "!",
+        "worker-campaign-boot": "!",
+        "worker-api": "!",
+        "worker-status": "!",
+        "worker-command": "!",
+        "worker-enrollment-data": "!",
+        "worker-command-invoke": "!"
+      },
+      "receipt": {
+        "treasury": "available",
+        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "helpers": [
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-node-worker.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process-manager.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "path": "Contents/Resources/app.asar.unpacked/electron/simulation-process.js",
+            "fingerprint": {
+              "sizeBytes": 3,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ],
+        "runtimeVersion": "1.0.0",
+        "implementedSdkVersion": "2.0.0"
+      }
+    }
+  ]
+}

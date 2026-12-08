@@ -39,6 +39,7 @@ export async function inventory(
   layout: { bundle: string; manifestPath: string },
   role: role,
   identities = new Set<string>(),
+  modes: "normalized" | "exact" = "normalized",
 ) {
   const entries: entry[] = [];
   const snapshots = new Map<string, BigIntStats>();
@@ -82,7 +83,10 @@ export async function inventory(
       throw new Refusal("shared-identity", role);
     }
     identities.add(identity);
-    const common = { path: logical, mode: Number(before.mode & 0o7555n) };
+    const common = {
+      path: logical,
+      mode: Number(before.mode & (modes === "exact" ? 0o7777n : 0o7555n)),
+    };
     if (before.isSymbolicLink() && path !== bundle && path !== manifestPath) {
       const target = await linkTarget(path, role);
       try {

@@ -2,19 +2,12 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
+import { installerFlag, qualificationRefusal } from "@geomodforge/contracts";
 import { inventory } from "./inventory.ts";
 import { fixedPath, formatRefusal, Refusal, rejectBackup, vendorLayout } from "./paths.ts";
 import { decodeBaseline, decodeVerified, selectSpecimen } from "./selection.ts";
 
-const refusalCodes = new Set([
-  "unsupported-identity",
-  "fingerprint-mismatch",
-  "integrity-mismatch",
-  "missing-input",
-  "malformed-input",
-  "unreadable-input",
-  "input-changed",
-]);
+const refusalCodes = new Set<string>(Object.values(qualificationRefusal));
 
 async function recordBaseline(root: string) {
   const layout = await vendorLayout(root);
@@ -24,10 +17,10 @@ async function recordBaseline(root: string) {
     "--mac-baseline",
     "--game-root",
     layout.gameRoot,
-    "--manifest-path",
+    `--${installerFlag.manifest}`,
     layout.manifestPath,
   ]).catch((error: { code?: number; stderr?: string }) => {
-    const code = error.stderr?.trim();
+    const code = error.stderr?.split("\n", 1)[0]?.trim();
     throw new Refusal(
       error.code === 1 && code && refusalCodes.has(code) ? code : "preflight-failed",
       "vendor",

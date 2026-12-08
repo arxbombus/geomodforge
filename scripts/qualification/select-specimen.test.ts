@@ -25,7 +25,7 @@ async function populate(game: string, manifestPath: string) {
   return tree;
 }
 
-test("qualifies isolated copies against a pinned vendor inventory and sanitizes refusals", async () => {
+macosArm64("qualifies isolated specimens and sanitizes refusals", async () => {
   const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
   const fixtures = join(root, "fixtures");
   const steam = join(root, "steamapps");
@@ -187,7 +187,7 @@ test.skipIf(process.platform === "darwin" && process.arch === "arm64")(
   },
 );
 
-test("records link targets byte-exactly and refuses targets that are not lossless UTF-8", async () => {
+macosArm64("records exact link targets and refuses invalid UTF-8", async () => {
   const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
   const steam = join(root, "steamapps");
   try {
@@ -248,3 +248,72 @@ macosArm64("validates the baseline path before opening it", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+macosArm64("trial inventory detects a mode-only change ignored by baseline selection", async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
+  try {
+    const manifestPath = join(root, manifest);
+    const tree = await populate(root, manifestPath);
+    const layout = { bundle: tree, manifestPath };
+    const normalized = await inventory(layout, "trial");
+    const exact = await inventory(layout, "trial", new Set(), "exact");
+    await chmod(join(tree, "Versions/A/payload"), 0o666);
+    expect((await inventory(layout, "trial")).entries).toEqual(normalized.entries);
+    expect((await inventory(layout, "trial", new Set(), "exact")).entries).not.toEqual(
+      exact.entries,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+macosArm64(
+  "qualification preflight returns unsupported identity with the failed comparison",
+  async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
+    try {
+      const steam = join(root, "steamapps");
+      const game = join(steam, "common/Geoplanetical");
+      await mkdir(join(game, bundle), { recursive: true });
+      const manifestPath = join(steam, manifest);
+      await writeFile(
+        manifestPath,
+        '"AppState" { "appid" "940230" "buildid" "0" "installdir" "Geoplanetical" }',
+      );
+      const args = [
+        join(import.meta.dirname, "../check-preflight.ts"),
+        "--mac-baseline",
+        "--game-root",
+        game,
+        "--manifest-path",
+        manifestPath,
+      ];
+      for (const [input, reason, comparison] of [
+        [
+          '"AppState" { "appid" "940230" "buildid" "0" "installdir" "Geoplanetical" }',
+          "unsupported-identity",
+          { subject: "buildid", expected: "27160664", observed: "0" },
+        ],
+        [Buffer.from([0xff]), "malformed-input", { observed: "ERR_ENCODING_INVALID_ENCODED_DATA" }],
+        [null, "missing-input", { observed: "ENOENT" }],
+      ] as const) {
+        if (input === null) await rm(manifestPath);
+        else await writeFile(manifestPath, input);
+        const result = spawnSync(process.execPath, args, { encoding: "utf8" });
+        expect(result.status, result.stderr).toBe(1);
+        const [token, details = ""] = result.stderr.trim().split("\n");
+        expect(token).toBe(reason);
+        expect(JSON.parse(details)).toMatchObject([
+          {
+            evidence: expect.arrayContaining([
+              { kind: "file", path: manifestPath },
+              expect.objectContaining(comparison),
+            ]),
+          },
+        ]);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

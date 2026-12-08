@@ -5,8 +5,15 @@ import type {
   bindingSide,
   unpackedEvidence,
 } from "./binding-mappings.js";
+import { canonicalJson } from "./canonical-json.js";
 import type { capabilityId } from "./capability-ids.js";
 import { pristineRole } from "./identity.js";
+
+export function isStableRuntimeVersion(value: unknown): value is string {
+  return (
+    typeof value === "string" && /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(value)
+  );
+}
 
 export const releaseImageFilename = "geomodforge-release.json" as const;
 export const releaseRoleOrder = [
@@ -61,3 +68,12 @@ export type releaseImage = {
   roles: readonly releaseRoleRecord[];
   helpers: readonly unpackedEvidence[];
 };
+
+export function releaseRevisionPreimage(
+  image: Omit<releaseImage, "identity"> & {
+    identity: Omit<releaseIdentity, "payloadRevision"> & { payloadRevision?: string };
+  },
+) {
+  const { payloadRevision: _revision, ...identity } = image.identity;
+  return canonicalJson({ ...image, identity });
+}
