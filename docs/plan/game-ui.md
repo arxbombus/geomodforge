@@ -27,7 +27,7 @@ Removing a page or native section requires an explicit supported target and pred
 
 ## A complete editable screen
 
-Geoplanetical 1.2.2 builds the Stock Market markup inside its renderer bundle. It has a native `stocks` route under Finance and a market-picker container. Give supported pages a working, inspectable TSX template that becomes the actual render source when selected. This is the Geo ModForge equivalent of editing a Paradox `.gui` layout. Publish base layouts and supported identifiers by game version together with editable sources. Keep equivalent native controls working on templates that claim full behavior coverage. The experimental Stock Market replacement is intentionally read-only.
+Geoplanetical 1.2.2 builds the Stock Market markup inside its renderer bundle. It has a native `stocks` route under Finance and a market-picker container. Give supported pages a working, inspectable TSX template that becomes the actual render source when selected. This is the Geo ModForge equivalent of editing a Paradox `.gui` layout. Publish base layouts, supported identifiers and editable sources for the game build supported by each framework release. Keep equivalent native controls working on templates that claim full behavior coverage. The experimental Stock Market replacement is intentionally read-only.
 
 The hypothetical registry below shows the registrations separately within the same sketch. A badge-only mod would ship the slot contribution, and a page replacement could be shipped by a different mod.
 

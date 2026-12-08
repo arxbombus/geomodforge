@@ -15,7 +15,7 @@ sources:
 
 | Binding family | Native seam to validate | Public effect |
 | --- | --- | --- |
-| Bootstrap and capabilities | Game main, preload and worker entry. | Select a compatible adapter, expose available features and start the two runtime sides. |
+| Bootstrap and capabilities | Game main, preload and worker entry. | Verify the build matches the release bindings, expose available features and start the two runtime sides. |
 | Mod discovery and activation | Native registry, settings, catalogue and Workshop staging. | Resolve the enabled graph in Manage Mods and activate compatible packages in order. |
 | Navigation and mounts | Native route, build, refresh and leave hooks for named screens. | Insert widgets, mount replacement pages and open [typed native and mod routes](../routing.md) with correct focus and cleanup. |
 | Views and commands | Native session client, view snapshots, subscriptions and worker command commit. | Read typed live projections or request a validated operation in the authority that owns it. |

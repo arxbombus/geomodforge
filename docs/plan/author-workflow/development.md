@@ -22,4 +22,6 @@ Show renderer console messages and build errors in the dev terminal with mod att
 
 ## Local publication and failure recovery
 
+After Steam updates to an unknown build, Geo ModForge reports the unsupported build and the game runs unmodded until a matching framework release is available. Once the matching release is installed, the same compiled mod works unless the public API changes or the game removes the underlying feature. See [Platforms and game updates](../runtime-compatibility/platforms-and-game-updates.md).
+
 One compiler builds the native folder and publishes ordered UI generations outside native discovery. Main pairs the admitted folder and identity to the profile and can revoke the feed. Build or load rejection preserves the acknowledged page. A throw after mount retirement disposes partial resources and leaves a retryable panel error. Worker, identity and permission changes require a normal build and relaunch with applicable approval.

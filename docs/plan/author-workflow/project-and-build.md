@@ -39,15 +39,18 @@ treasury-tools/
 ```
 
 ```ts
-import { defineMod } from "@geomodforge/sdk";
+import { capabilityId, defineMod } from "@geomodforge/sdk";
 
 export default defineMod({
   id: "treasury-tools",
+  name: "Treasury Tools",
   version: "0.1.0",
+  sdkRange: "^0.1.0",
+  capabilities: { required: [capabilityId.treasury], optional: [] },
 });
 ```
 
-`defineMod` declares package identity, game compatibility and mod dependencies. The CLI discovers the optional `src/ui.ts` definition, typed hook exports from `src/simulation.ts` and authored files under `data/`. It generates the typed module imports and game-facing manifest. Moving a page file updates an ordinary import, and gameplay handlers can be re-exported from smaller modules. Data folders mirror the editable vanilla reference catalogs and are loaded directly through their schemas. See [Data](../data.md).
+`defineMod` declares package identity, the compatible SDK version range in `sdkRange`, and required capabilities in `capabilities.required`. The framework release determines the supported game build. The CLI discovers the optional `src/ui.ts` definition, typed hook exports from `src/simulation.ts` and authored files under `data/`. It generates the typed module imports and game-facing manifest. Moving a page file updates an ordinary import, and gameplay handlers can be re-exported from smaller modules. Data folders mirror the editable vanilla reference catalogs and are loaded directly through their schemas. See [Data](../data.md).
 
 ### Typed entry points
 
@@ -87,6 +90,6 @@ Vite 8 uses Rolldown for bundling. Type checking remains a separate CLI concern 
 
 ## Discoverability
 
-Publish supported game versions, screen and slot IDs, what they receive, source templates and small end-to-end examples in online docs. An author or coding agent should follow the same project shape and registration pattern from those examples. Validate contributed targets against the selected build and give actionable messages for misspelled IDs or missing slots. Keep TypeScript types for authored contracts and a focused set of supported APIs. Use documentation and runtime validation for the wider game catalog. The planned workflow relies on the published catalog for discovery.
+Publish the game build supported by the framework release, screen and slot IDs, what they receive, source templates and small end-to-end examples in online docs. An author or coding agent should follow the same project shape and registration pattern from those examples. Generate literal-union types for native game route IDs and page IDs for the supported build and expose an augmentable registry interface for editor completion. These catalogs complement [provider-owned route references](../routing.md#declare-a-destination-and-open-it), which carry each destination’s parameter contract. Runtime validation checks contributed targets against the supported build’s catalog, validates route parameters and availability, and gives actionable messages for misspelled IDs or missing slots.
 
 Gate A qualifies an external TSX project that builds and live-edits one named page and a second independent panel on the same install. Gate D qualifies typed provider dependencies.

@@ -44,6 +44,6 @@ The accepted package map describes the planned structure. The existing mixed ada
 
 ## Artifact handoffs
 
-Bindings inspects a pinned pristine specimen offline and emits the keyed pack and capability report. Release is the sole image producer and verifies the pack, report and four matching runtime outputs. Installer consumes the assembled image through the platform seam. Runtime owns the versioned compiler linkage and canonical worker recipe. Authoring consumes these as files and emits the native mod folder or a complete paired UI generation. Repository tooling sequences builds and qualification.
+Bindings inspects a pinned pristine specimen offline and emits the keyed pack and capability report. Release alone assembles the release image for the supported build and verifies the pack, report and four matching runtime outputs. Installer consumes the assembled image through the platform seam. Runtime owns the versioned compiler linkage and canonical worker recipe. Authoring consumes these as files and emits the native mod folder or a complete paired UI generation. Repository tooling sequences builds and qualification.
 
 [Engineering guide](../engineering.md) defines the layers and three checked graphs. [Engine and bridge](engine-bridge.md) owns realm responsibilities. [Implementation sequence](implementation-sequence.md) describes each gate.

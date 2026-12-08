@@ -13,7 +13,7 @@ sources:
 
 # Data
 
-Data includes scenario definitions and game catalogs used throughout a campaign. Examples include countries, laws, technologies, unit types, currencies, goods, industries and scenario-specific initialization values. The goal is a **complete, editable reference dataset for each supported vanilla build**, like the data folders Paradox modders can browse and copy. Expose the same authoring layout for data stored as loose files, packed assets or game-code definitions that an adapter can extract. The actual exported coverage grows as each catalog is verified. Simulation state and system behavior have their own [storage](campaign-storage.md) and [system owners](total-conversions.md).
+Data includes scenario definitions and game catalogs used throughout a campaign. Examples include countries, laws, technologies, unit types, currencies, goods, industries and scenario-specific initialization values. The goal is a **complete, editable reference dataset for the vanilla build supported by each framework release**, like the data folders Paradox modders can browse and copy. Expose the same authoring layout for data stored as loose files, packed assets or game-code definitions that an adapter can extract. The actual exported coverage grows as each catalog is verified. Simulation state and system behavior have their own [storage](campaign-storage.md) and [system owners](total-conversions.md).
 
 ## Edit records in place
 

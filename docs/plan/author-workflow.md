@@ -16,6 +16,8 @@ The author works in an ordinary TypeScript project and consumes the named SDK ro
 
 The treasury example and an independently compiled second panel exercise the first gate. The detail pages retain earlier workflow proposals. Use the [implementation sequence](implementation-sequence.md) for current scope, including authored worker roles at D, editable content at E and native publication at F.
 
+Mods target the public SDK. At Gate B, Geo ModForge regenerates bindings for the latest Steam build on the qualified platform. The same compiled mod works after the framework update unless the public API changes or the game removes the underlying feature. See [Platforms and game updates](runtime-compatibility/platforms-and-game-updates.md).
+
 ## Details
 
 - [Project and build](author-workflow/project-and-build.md). Project layout, typed entry points, build commands and catalog discovery.

@@ -21,7 +21,7 @@ These are scratch results from the Windows installation. The local `scripts/play
 
 Keep the normal-launch experience, real ledger integration, clear author imports, live editable UI, shared component context and the ability to reach all three UI extension modes. The scratch entry names, Windows-only transport, Python helper, native anchor strings and bundled test fixture are experimental implementation choices. The Stock Market demos were combined in one scratch project. The public framework must prove that two independently packaged mods can compose through the declared slot and dependency contracts.
 
-Production Workshop upload and managed activation, independent package resolution, a verified macOS installer, multi-build generation, public component packages and a Geo ModForge save round-trip are future acceptance work. The current experiments give the starting point and known failure cases for those tests.
+Production Workshop upload and managed activation, independent package resolution, a verified macOS installer, sequential per-release bindings regeneration proofs ([Gate B](implementation-sequence.md)), public component packages and a Geo ModForge save round-trip are future acceptance work. The current experiments give the starting point and known failure cases for those tests.
 
 ## Detailed evidence
 
