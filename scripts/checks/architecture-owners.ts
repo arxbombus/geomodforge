@@ -25,9 +25,11 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "contracts/version": ["model"],
   "contracts/session": ["model", "mod/identity", "read-record"],
   "contracts/read-record": ["model"],
-  "sdk/index": ["composition", "project", "ui"],
+  "sdk/index": ["composition", "version", "project", "ui", "gameplay"],
+  "sdk/version": ["model"],
+  "sdk/gameplay": ["model"],
   "sdk/project": ["model"],
-  "sdk/ui": ["policy", "project"],
+  "sdk/ui": ["policy", "project", "gameplay"],
   "adapter/legacy": ["effect"],
   "cli/geomodkit": ["composition", "run-cli"],
   "cli/run-cli": ["composition"],
@@ -100,7 +102,7 @@ const checkerAccess: Readonly<Record<string, Pick<owner, "node" | "external">>> 
 
 const packageExternal: Readonly<Record<string, readonly externalScope[]>> = {
   adapter: [{ ...rootDevelopment, spellings: ["@electron/asar"] }],
-  sdk: [{ ...ownProduction, typeOnly: true, spellings: ["solid-js", "solid-js/jsx-runtime"] }],
+  sdk: [{ ...ownProduction, typeOnly: true, spellings: ["@solidjs/web"] }],
   cli: [ownProduction],
 };
 

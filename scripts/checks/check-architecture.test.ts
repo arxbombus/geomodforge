@@ -28,6 +28,8 @@ test("AC3: legal groups and canonical public roots", () => {
       [
         witness("packages/sdk/src/index.ts", "packages/sdk/src/ui.ts"),
         witness("packages/sdk/src/ui.tsx", "packages/sdk/src/project.ts"),
+        witness("packages/sdk/src/index.ts", "packages/sdk/src/gameplay.ts"),
+        witness("packages/sdk/src/ui.ts", "packages/sdk/src/gameplay.ts"),
         witness("packages/authoring/src/project/read.ts", "packages/contracts/src/index.ts", {
           canonical: true,
           spelling: "@geoplanetical-modkit/contracts",
@@ -512,4 +514,24 @@ test("AC3: a triple-slash Node type directive requires host access", () => {
       findings: [{ path: declaration, line: 1, target: "node", rule: "host" }],
     });
   });
+});
+
+test("SDK allows type-only web imports from its production dependency", () => {
+  const path = "packages/sdk/src/ui.ts";
+  const target = "@solidjs/web";
+  withTree(
+    {
+      ...sdkFiles,
+      "packages/sdk/package.json": library("sdk", { [target]: "2.0.4" }),
+      [path]: `import type { JSX } from "${target}";`,
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({ status: 0, findings: [] });
+      write(root, path, `import { render } from "${target}";`);
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [{ path, line: 1, target, rule: "host" }],
+      });
+    },
+  );
 });
