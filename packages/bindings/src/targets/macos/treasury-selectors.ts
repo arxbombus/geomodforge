@@ -82,9 +82,9 @@ export const treasurySelectors: readonly selector[] = [
     id: "worker-status",
     realm: "worker",
     source: { kind: "loose-worker", path: workerBundlePath },
-    literal: "status(t=!1){",
-    operation: "insert",
-    side: "after",
+    literal:
+      'status(t=!1){let a=this.requireSession();if(!this.fault&&(a._dayFault||a._dayJob?.fault)&&this.latchFault("day",a._dayFault||a._dayJob?.fault,{dayFault:a._dayFault||a._dayJob?.fault}),this.fault)return Object.freeze({...EQo(a,!1,this.fault),sessionEpoch:this.sessionEpoch,commitRevision:this.commitRevision});let o=(!!t||!!a.peekViewDelta?.())&&!a._dayJob&&this.viewSubscriptions.size?this.subscribedViews():null,A=EQo(a,t),n=Object.freeze({...A,sessionEpoch:this.sessionEpoch,commitRevision:this.commitRevision});if(!n.changed||!o)return n;let i={...n,views:o},s=BQo(Object.values(o));return iS(i,s),Object.freeze(i)}',
+    operation: "replace",
   },
   {
     id: "worker-command",

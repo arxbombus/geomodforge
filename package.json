@@ -16,7 +16,7 @@
     "installer": "node scripts/installer.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "typecheck": "pnpm run typecheck:tooling && pnpm run typecheck:sdk && pnpm run typecheck:cli && pnpm run typecheck:contracts && pnpm run typecheck:asar-source && pnpm run typecheck:bindings",
+    "typecheck": "pnpm run typecheck:tooling && pnpm run typecheck:sdk && pnpm run typecheck:cli && pnpm run typecheck:contracts && pnpm run typecheck:asar-source && pnpm run typecheck:bindings && pnpm run typecheck:runtime",
     "typecheck:tooling": "tsc --noEmit -p tsconfig.json",
     "typecheck:sdk": "tsc --noEmit -p packages/sdk/tsconfig.json",
     "typecheck:cli": "tsc --noEmit -p packages/cli/tsconfig.json",
@@ -24,7 +24,7 @@
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
     "build:js": "tsdown --config tsdown.config.ts",
     "build:types": "tsc -p packages/sdk/tsconfig.build.json && tsc -p packages/contracts/tsconfig.build.json",
-    "build": "pnpm run build:js && pnpm run build:types && pnpm run build:asar-source && pnpm run build:bindings",
+    "build": "pnpm run build:js && pnpm run build:types && pnpm run build:asar-source && pnpm run build:bindings && pnpm run build:runtime",
     "test": "vitest run",
     "test:fast": "vitest run --project source",
     "test:package": "vitest run --project package",
@@ -36,7 +36,9 @@
     "typecheck:asar-source": "tsc --noEmit -p packages/asar-source/tsconfig.json",
     "build:contracts": "tsdown --config tsdown.config.ts --filter contracts && tsc -p packages/contracts/tsconfig.build.json",
     "build:bindings": "tsdown --config tsdown.bindings.config.ts && tsc -p packages/bindings/tsconfig.build.json",
-    "typecheck:bindings": "tsc --noEmit -p packages/bindings/tsconfig.json"
+    "typecheck:bindings": "tsc --noEmit -p packages/bindings/tsconfig.json",
+    "build:runtime": "node scripts/build-runtime.ts",
+    "typecheck:runtime": "tsc --noEmit -p packages/runtime/tsconfig.shared.json && tsc --noEmit -p packages/runtime/tsconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

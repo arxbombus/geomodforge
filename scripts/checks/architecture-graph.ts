@@ -20,6 +20,9 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
     return target.package === "contracts" && typeOnly;
   }
   if (source.kind === "consumer") return true;
+  if (source.package === "runtime" && target.package === "bindings") {
+    return source.kind === "test" && path.startsWith("packages/runtime/tests/package-contract/");
+  }
   if (!workspaceTargets[source.package]?.includes(target.package)) return false;
   if (target.package === "asar-source") {
     if (source.package === "adapter")
@@ -252,7 +255,19 @@ export function evaluateManifests(
       const targetPackage =
         workspace.get(target) ??
         (target.startsWith(libraryPrefix) ? target.slice(libraryPrefix.length) : undefined);
-      if (targetPackage !== undefined && !workspaceTargets[pkg]?.includes(targetPackage)) {
+      // Bound output tests consume the binding selectors; runtime entries cannot import them.
+      const runtimeTestDependency =
+        pkg === "runtime" &&
+        targetPackage === "bindings" &&
+        metadata.devDependencies?.[target] !== undefined &&
+        metadata.dependencies?.[target] === undefined &&
+        metadata.peerDependencies?.[target] === undefined &&
+        metadata.optionalDependencies?.[target] === undefined;
+      if (
+        targetPackage !== undefined &&
+        !runtimeTestDependency &&
+        !workspaceTargets[pkg]?.includes(targetPackage)
+      ) {
         findings.push({
           path: `packages/${pkg}/package.json`,
           line: 1,

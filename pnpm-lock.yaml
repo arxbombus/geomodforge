@@ -247,6 +247,25 @@ importers:
 
   packages/contracts: {}
 
+  packages/runtime:
+    dependencies:
+      '@geoplanetical-modkit/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@geoplanetical-modkit/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@solidjs/web':
+        specifier: 2.0.4
+        version: 2.0.4(solid-js@2.0.4)
+      solid-js:
+        specifier: 2.0.4
+        version: 2.0.4
+    devDependencies:
+      '@geoplanetical-modkit/bindings':
+        specifier: workspace:*
+        version: link:../bindings
+
   packages/sdk:
     dependencies:
       '@solidjs/web':

@@ -1,8 +1,9 @@
-import type { bindingKey, result } from "@geoplanetical-modkit/contracts";
+import type { result } from "@geoplanetical-modkit/contracts";
 import { resolveMappings } from "./discovery/resolve-mappings.js";
 import { type generatedBindings, packBindings } from "./emission/pack.js";
 import { availability } from "./emission/report.js";
 import { openSources, SourceFault } from "./source/macos/open-sources.js";
+import { createBindingKey } from "./targets/binding-key.js";
 import { macTarget } from "./targets/macos/steam-1-2-2.js";
 import type {
   bindingCode,
@@ -59,7 +60,7 @@ export async function generateForTarget(
       observations,
       boot.findings.length ? [] : boot.resolved.hooks,
     );
-    const key: bindingKey = { build, generatorRevision: "1", bindingSchemaVersion: 1 };
+    const key = createBindingKey(build);
     return {
       kind: "ok",
       diagnostics: [],

@@ -35,19 +35,37 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "cli/run-cli": ["composition"],
   "cli/run-installer": ["composition"],
   "runtime/shared": ["model"],
-  "runtime/main/index": ["composition", "shared"],
-  "runtime/preload/index": ["composition", "shared", "preload/host-bridge"],
-  "runtime/renderer/index": ["composition", "shared", "renderer/session"],
-  "runtime/worker/index": ["composition", "shared"],
+  "runtime/main/entry": [
+    "composition",
+    "shared",
+    "main/native-inventory",
+    "main/admission",
+    "main/resource-host",
+  ],
+  "runtime/main/native-inventory": ["effect", "shared"],
+  "runtime/main/admission": ["policy", "shared"],
+  "runtime/main/resource-host": ["effect", "shared"],
+  "runtime/preload/entry": ["composition", "shared", "preload/host-bridge"],
   "runtime/preload/host-bridge": ["effect", "shared"],
+  "runtime/renderer/entry": [
+    "composition",
+    "shared",
+    "renderer/contributions",
+    "renderer/session",
+    "renderer/mount",
+  ],
+  "runtime/renderer/contributions": ["effect", "shared"],
   "runtime/renderer/session": ["policy", "shared"],
+  "runtime/renderer/mount": ["policy", "shared"],
+  "runtime/worker/entry": ["composition", "shared", "worker/campaign"],
+  "runtime/worker/campaign": ["policy", "shared"],
   "installer/index": ["composition", "platform", "target", "staging"],
   "installer/platform": ["effect"],
   "installer/target": ["policy"],
   "installer/staging": ["effect"],
   "authoring/index": ["composition", "project"],
   "authoring/project": ["policy"],
-  "bindings/index": ["composition", "generate-bindings"],
+  "bindings/index": ["composition", "generate-bindings", "targets"],
   "bindings/generate-bindings": ["composition", "targets", "source", "discovery", "emission"],
   "bindings/targets": ["model"],
   "bindings/discovery": ["policy", "targets"],
@@ -81,7 +99,7 @@ export function entrySpec(pkg: string) {
   if (pkg === "adapter") return { sources: [] };
   if (pkg === "cli") return { sources: ["geomodkit.ts"], bin: cliBin, forbidMain: true };
   if (pkg === "runtime")
-    return { sources: runtimeRealms.map((realm) => `${realm}/index.ts`), forbidMain: true };
+    return { sources: runtimeRealms.map((realm) => `${realm}/entry.ts`), forbidMain: true };
   return { sources: ["index.ts"], exports: { ".": libraryExport } };
 }
 
@@ -137,7 +155,7 @@ const singletonGroups = new Set([
   "geomodkit",
   "run-cli",
   "run-installer",
-  ...runtimeRealms.map((realm) => `${realm}/index`),
+  ...runtimeRealms.map((realm) => `${realm}/entry`),
 ]);
 
 export function identifyOwner(path: string): owner | undefined {
@@ -241,6 +259,9 @@ export function identifyOwner(path: string): owner | undefined {
       (layer === "effect" && ["asar-source", "bindings", "installer"].includes(pkg)),
     ...(pkg === "bindings" && group === "source"
       ? { external: [{ ...ownProduction, spellings: ["@electron/asar"] }] }
+      : {}),
+    ...(pkg === "runtime" && group === "renderer/mount"
+      ? { external: [{ ...ownProduction, spellings: ["@solidjs/web"] }] }
       : {}),
     ...(packageExternal[pkg] ? { external: packageExternal[pkg] } : {}),
     ...(pkg === "repository" ? checkerAccess[group] : undefined),

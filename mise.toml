@@ -46,6 +46,10 @@ run = "pnpm run typecheck:asar-source"
 depends = ["build"]
 run = "pnpm run typecheck:bindings"
 
+[tasks."typecheck:runtime"]
+depends = ["build"]
+run = "pnpm run typecheck:runtime"
+
 [tasks."typecheck:tests"]
 depends = ["build"]
 run = "pnpm run typecheck:tests"
@@ -87,7 +91,7 @@ run = "pnpm exec node scripts/check-docs.mjs"
 
 [tasks."check:all"]
 description = "Run tooling checks, package type-checking, and all tests"
-depends = ["check", "typecheck:sdk", "typecheck:cli", "typecheck:contracts", "typecheck:asar-source", "typecheck:bindings", "typecheck:tests", "test", "check:docs"]
+depends = ["check", "typecheck:sdk", "typecheck:cli", "typecheck:contracts", "typecheck:asar-source", "typecheck:bindings", "typecheck:runtime", "typecheck:tests", "test", "check:docs"]
 
 [tasks.hooks]
 description = "Install Lefthook in the repository"

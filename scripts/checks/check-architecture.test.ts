@@ -34,7 +34,7 @@ test("AC3: legal groups and canonical public roots", () => {
           canonical: true,
           spelling: "@geoplanetical-modkit/contracts",
         }),
-        witness("packages/runtime/src/preload/index.ts", "packages/runtime/src/shared/value.ts"),
+        witness("packages/runtime/src/preload/entry.ts", "packages/runtime/src/shared/value.ts"),
         witness("packages/sdk/tests/local.test.ts", "packages/sdk/src/index.ts", {
           canonical: true,
         }),
@@ -161,7 +161,7 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       "packages/authoring/src/index.ts": 'export { author } from "./project/author.js";',
       "packages/authoring/src/project/author.ts":
         'export { id as author } from "@geoplanetical-modkit/contracts";',
-      "packages/runtime/src/preload/index.ts": 'import "../shared/shared.js";',
+      "packages/runtime/src/preload/entry.ts": 'import "../shared/shared.js";',
       "packages/runtime/src/shared/shared.ts": "export const shared = 1;",
       "packages/runtime/src/renderer/session.ts": "export type session = string;",
       "packages/adapter/src/reader.ts": 'import "fs"; import "@electron/asar";',
@@ -301,7 +301,7 @@ test.each([
   [
     "runtime",
     '{"name":"@geoplanetical-modkit/runtime"}',
-    ["main/index.ts", "preload/index.ts", "renderer/index.ts", "worker/index.ts"],
+    ["main/entry.ts", "preload/entry.ts", "renderer/entry.ts", "worker/entry.ts"],
   ],
 ] as const)("AC3: %s requires its source entries", (pkg, manifest, sources) => {
   const path = `packages/${pkg}/package.json`;
@@ -425,11 +425,11 @@ test("AC3: declarations are parsed and owned fixture data resolves as leaves", (
 });
 
 test("AC3: singleton entries do not own descendants and unknown source is unowned", () => {
-  const preload = "packages/runtime/src/preload/index/private.ts";
+  const preload = "packages/runtime/src/preload/entry/private.ts";
   const unknown = "packages/sdk/src/unknown/extra.ts";
   withTree(
     {
-      "packages/runtime/src/preload/index.ts": "export {};",
+      "packages/runtime/src/preload/entry.ts": "export {};",
       [preload]: "export {};",
       [unknown]: "export {};",
     },
@@ -484,8 +484,8 @@ test("AC3: a foreign public root cannot be consumed through an alias", () => {
 });
 
 test("AC3: renderer and worker may import only SDK types", () => {
-  const renderer = "packages/runtime/src/renderer/index.ts";
-  const worker = "packages/runtime/src/worker/index.ts";
+  const renderer = "packages/runtime/src/renderer/entry.ts";
+  const worker = "packages/runtime/src/worker/entry.ts";
   withTree(
     {
       ...sdkFiles,
@@ -493,8 +493,8 @@ test("AC3: renderer and worker may import only SDK types", () => {
         name: "@geoplanetical-modkit/runtime",
         dependencies: { [sdkRoot]: "workspace:*" },
       }),
-      "packages/runtime/src/main/index.ts": "export {};",
-      "packages/runtime/src/preload/index.ts": "export {};",
+      "packages/runtime/src/main/entry.ts": "export {};",
+      "packages/runtime/src/preload/entry.ts": "export {};",
       [renderer]: `import type { project } from "${sdkRoot}";`,
       [worker]: `import type { project } from "${sdkRoot}";`,
     },
