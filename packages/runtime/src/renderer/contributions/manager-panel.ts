@@ -1,7 +1,7 @@
 import type { managerActions } from "./manager-actions.js";
 
 type actions = Awaited<ReturnType<typeof managerActions>>;
-type selection = { rowKey: string; version: string; source: { kind: string } };
+type selection = { id: string; rowKey: string; version: string; source: { kind: string } };
 
 export function managerPanel(
   list: () => Promise<actions>,
@@ -10,10 +10,12 @@ export function managerPanel(
     parent: HTMLElement,
     current: () => boolean,
     track: (close: () => void) => void,
+    showRetry: (retry?: () => Promise<void>) => void,
   ) => Promise<(() => void) | undefined>,
 ) {
   type panel = {
     root: HTMLElement;
+    id: string;
     rowKey: string;
     version: string;
     handle: string;
@@ -40,12 +42,20 @@ export function managerPanel(
       close();
       return;
     }
-    if (active && (active.rowKey !== selected.rowKey || active.version !== selected.version))
+    if (
+      active &&
+      (active.id !== selected.id ||
+        active.rowKey !== selected.rowKey ||
+        active.version !== selected.version)
+    )
       release();
     const rows = await list();
     if (ticket !== sequence) return;
     const row = rows.find(
-      (row) => row.rowKey === selected.rowKey && row.version === selected.version,
+      (row) =>
+        row.id === selected.id &&
+        row.rowKey === selected.rowKey &&
+        row.version === selected.version,
     );
     if (
       active?.handle !== row?.handle ||
@@ -71,6 +81,7 @@ export function managerPanel(
     outlet.append(root);
     const state: panel = {
       root,
+      id: selected.id,
       rowKey: selected.rowKey,
       version: selected.version,
       handle: row.handle,
@@ -95,6 +106,7 @@ export function managerPanel(
       button.disabled = false;
     };
     if (admitted) {
+      let failure: HTMLElement | undefined;
       await mount(
         row.handle,
         root,
@@ -102,6 +114,27 @@ export function managerPanel(
         (close) => {
           if (active === state) state.close = close;
           else close();
+        },
+        (retry) => {
+          failure?.remove();
+          failure = undefined;
+          if (!retry || active !== state) return;
+          failure = outlet.ownerDocument.createElement("div");
+          const message = outlet.ownerDocument.createElement("p");
+          message.textContent = "The Geo ModForge page could not be opened.";
+          const button = outlet.ownerDocument.createElement("button");
+          button.type = "button";
+          button.textContent = "Retry";
+          button.onclick = async () => {
+            button.disabled = true;
+            try {
+              await retry();
+            } finally {
+              button.disabled = false;
+            }
+          };
+          failure.append(message, button);
+          root.append(failure);
         },
       );
     }

@@ -2,6 +2,7 @@ import { labelFor } from "../shared/build-label.js";
 import { ordinaryRecords } from "../shared/inventory-record.js";
 import { decideLaunch } from "./admission/launch.js";
 import type { nativeConsent } from "./admission/renderer-consent.js";
+import { workerSupplier } from "./admission/worker-grants.js";
 import { captureInventory, type nativeHost } from "./native-inventory/inventory.js";
 import { applyPresentation } from "./native-inventory/presentation.js";
 import { resourceHost } from "./resource-host/resource-host.js";
@@ -17,7 +18,8 @@ type environment = Omit<Parameters<typeof decideLaunch>[1], "approved" | "newHan
 
 export async function start(host: nativeHost, environment: environment) {
   const { consent } = environment;
-  const decision = await decideLaunch(captureInventory(host), {
+  const inventory = captureInventory(host);
+  const decision = await decideLaunch(inventory, {
     ...environment,
     approved: consent.approved,
     newHandle: environment.newId,
@@ -32,12 +34,15 @@ export async function start(host: nativeHost, environment: environment) {
   );
   return {
     ordinary: decision.ordinary,
+    supply: workerSupplier(inventory, decision.eligible, consent.approved, environment.newId),
     resources: resourceHost(decision.rows, {
       ...environment,
       confirm: consent.confirm,
       persist: consent.update,
       withdraw: (handle) => {
-        decision.eligible.delete(handle);
+        const scope = decision.rows.find(({ public: row }) => row.handle === handle)?.scope;
+        for (const [record, grant] of decision.eligible)
+          if (scope === grant.scope) decision.eligible.delete(record);
       },
     }),
   };

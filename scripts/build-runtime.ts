@@ -7,9 +7,12 @@ import {
   type bindingPack,
   type bindingReport,
   type realmOutputLabel,
+  rendererLinkage,
+  reservedDescriptorKey,
   runtimeRealms,
 } from "@geomodforge/contracts";
 import { build, type UserConfig } from "tsdown";
+import { createLinkage } from "../packages/runtime/build/linkage/linkage.ts";
 
 const key = createBindingKey();
 
@@ -65,6 +68,7 @@ async function run() {
       pack: { type: "string" },
       report: { type: "string" },
       "out-dir": { type: "string" },
+      "native-commands": { type: "string" },
     },
   });
   const output = values["out-dir"] ?? "packages/runtime/dist";
@@ -79,7 +83,24 @@ async function run() {
       ? validate(bindings, JSON.parse(await readFile(values.report, "utf8")))
       : false;
   const [runtimeVersion, sdkVersion] = await Promise.all([version("runtime"), version("sdk")]);
-  await mkdir(output, { recursive: true });
+  const commandRecords: unknown = values["native-commands"]
+    ? JSON.parse(await readFile(values["native-commands"], "utf8"))
+    : [];
+  if (
+    !Array.isArray(commandRecords) ||
+    !commandRecords.every(
+      (record) => Array.isArray(record) && record.every((name) => typeof name === "string"),
+    )
+  )
+    throw new Error("Expected command names grouped by native record");
+  const linkage = await createLinkage(runtimeVersion, commandRecords);
+  const linkageDirectory = join(output, "linkage", "v1");
+  await mkdir(linkageDirectory, { recursive: true });
+  await writeFile(join(linkageDirectory, "worker.js"), linkage.worker);
+  await writeFile(
+    join(linkageDirectory, "renderer-linkage.json"),
+    `${JSON.stringify(linkage.manifest)}\n`,
+  );
 
   for (const realm of runtimeRealms) {
     const label = { key, realm } satisfies realmOutputLabel;
@@ -95,13 +116,21 @@ async function run() {
       target: "es2024",
       tsconfig: "packages/runtime/tsconfig.json",
       deps: {
-        alwaysBundle: ["@geomodforge/contracts", "@solidjs/web", "solid-js", "@solidjs/signals"],
+        alwaysBundle: [
+          "@geomodforge/contracts",
+          ...Object.values(rendererLinkage.specifiers),
+          "@solidjs/signals",
+        ],
       },
       dts: false,
-      define: { runtimeBuildKey: JSON.stringify(key) },
+      define: {
+        runtimeBuildKey: JSON.stringify(key),
+        runtimeTreasuryNames: JSON.stringify(linkage.names),
+      },
       banner: `/* geomodforge ${JSON.stringify(label)} */`,
       outExtensions: () => ({ js: ".js" }),
       plugins: [
+        ...(realm === "renderer" ? [linkage.rendererPlugin] : []),
         {
           name: "isolated-runtime",
           generateBundle(_options, bundle) {
@@ -124,6 +153,18 @@ async function run() {
     const optional = bindings?.capabilities.treasury?.symbolSlots[realm];
     if (bound) {
       if (realm === "main") {
+        if (treasury) {
+          snippets["main-worker-scripts"] =
+            `physicalCores: () => physicalCores, modScripts: () => ${runtime}?.supply() ?? modScripts });`;
+          snippets["main-scanner-read"] = `let geomodforgeLeadingBom = false;
+    try {
+      const bytes = await context.readFile(entry.file, entry.limit);
+      geomodforgeLeadingBom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+      text = decode(bytes);
+    }`;
+          snippets["main-scanner-source"] =
+            `result.script = { file: entry.file, source: geomodforgeLeadingBom && Object.hasOwn(manifest.data ?? {}, ${JSON.stringify(reservedDescriptorKey)}) ? "\\uFEFF" + text : text };`;
+        }
         snippets["main-presentation"] = `
           const key = Symbol.for('geomodforge.nativePresentation');
           (assets[key] ??= {entries: [], images}).entries.push([id, asset]);
@@ -157,6 +198,7 @@ async function run() {
               digest: (value) => createHash('sha256').update(value).digest('hex'),
               readRole,
               runtimeVersion:${JSON.stringify(runtimeVersion)}, sdkVersion:${JSON.stringify(sdkVersion)},
+              workerRecipe:${JSON.stringify(linkage.worker)}, issuedRuntimeRange:${JSON.stringify(linkage.manifest.runtimeRange)},
               capabilities:${JSON.stringify(treasury ? ["treasury"] : [])},
               openFeed: ${binding}.pairingFeed(profile, {
                 readText: (path) => readFileSync(path, 'utf8'),
@@ -172,7 +214,7 @@ async function run() {
                 },
               })
             });
-            ${runtime} = { resources: launch.resources, bind: ${binding}.bindWindow };
+            ${runtime} = { resources: launch.resources, bind: ${binding}.bindWindow, supply: launch.supply };
             return launch.ordinary;
           } catch {
             return ${binding}.ordinaryScripts(${modHost});
@@ -204,7 +246,7 @@ async function run() {
         snippets["script-csp"] = "script-src 'self' geomodforge://ui";
         snippets["style-csp"] = "style-src 'self' geomodforge://ui";
         snippets["renderer-shell"] =
-          `(()=>{${code}\n${runtime} = ${binding};${runtime}.connect(window, (url) => import(url));})(),`;
+          `(()=>{${code}\n${runtime} = ${binding};${runtime}.connect(window);})(),`;
         if (treasury)
           snippets["renderer-promotion"] =
             `${runtime}.promote(() => (${treasurySelectors.find(({ id }) => id === "renderer-promotion")?.literal}), () => ${optional?.["renderer-promotion"]})`;
@@ -214,18 +256,41 @@ async function run() {
         if (treasury) {
           const native = treasurySelectors.find(({ id }) => id === "worker-campaign-boot")?.literal;
           if (native)
-            snippets["worker-campaign-boot"] = native.replace(
-              "try{",
-              `try{${binding}Boot.observe(g);`,
-            );
+            snippets["worker-campaign-boot"] = native
+              .replace("try{Bhr", `try{${binding}Boot.boot(this,()=>Bhr`)
+              .replace("})}", "}))}");
+          snippets["worker-enrollment-data"] =
+            `r.data=AQA(r.sandbox,${binding}Boot.enroll(e.sim,r,a))`;
+          snippets["worker-api"] =
+            `return Object.freeze({...${binding}Boot.treasuryApi(a,t),mod:Object.freeze({id:t.id`;
+          const ledger = Object.entries({
+            player: "worker-player",
+            sovereign: "worker-sovereign",
+            account: "worker-account",
+            budgetAccount: "worker-budget-account",
+            cashBalance: "worker-cash",
+            fundingBalance: "worker-funding",
+            toUnits: "worker-grid",
+            fromUnits: "worker-from-units",
+            withinBounds: "worker-bounds",
+            postCredit: "worker-credit",
+          } as const)
+            .map(([name, slot]) => {
+              const symbol = optional?.[slot];
+              if (!symbol) throw new Error(`Missing worker ledger symbol: ${slot}`);
+              return `${name}:${symbol}`;
+            })
+            .join(",");
+          snippets["worker-command"] =
+            `const geomodforgeCommand=${binding}Boot.preflight(e,A,o,n.rules,t.args,{${ledger}});if(geomodforgeCommand?.reply)return geomodforgeCommand.reply;`;
+          snippets["worker-command-invoke"] =
+            `${binding}Boot.invoke(A,geomodforgeCommand?.call,()=>A.sandbox.call(n.fn,[i]))`;
           const status = treasurySelectors.find(({ id }) => id === "worker-status")?.literal;
           if (status)
-            snippets["worker-status"] = status
-              .replace(
-                "status(t=!1){",
-                `status(t=!1){const stamp=${binding}Boot.status(this.sim,this.sessionId,this.sessionEpoch);`,
-              )
-              .replaceAll("sessionEpoch:this.sessionEpoch", "...stamp");
+            snippets["worker-status"] = status.replaceAll(
+              "sessionEpoch:this.sessionEpoch",
+              `...${binding}Boot.status(this.sim,this.sessionId,this.sessionEpoch)`,
+            );
         }
       }
       if (realm === "main") snippets["main-game-window"] = `\n${snippets["main-game-window"]}\n`;

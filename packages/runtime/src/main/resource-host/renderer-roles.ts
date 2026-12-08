@@ -20,6 +20,7 @@ export function rendererRoles(newId: () => string) {
         revision: number;
         roles: roleBytes;
         unavailable: readonly string[];
+        treasury: roleView["treasury"];
       },
     ) {
       const root = `geomodforge://ui/${newId()}`;
@@ -35,10 +36,12 @@ export function rendererRoles(newId: () => string) {
         pairing: input.pairing,
         revision: input.revision,
         unavailable: input.unavailable,
+        treasury: input.treasury,
         script,
         ...(css && { style }),
       };
       return {
+        input,
         view,
         revoke() {
           resources.delete(script);

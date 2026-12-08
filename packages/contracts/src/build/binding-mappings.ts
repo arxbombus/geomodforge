@@ -34,7 +34,17 @@ export type bindingSlot =
   | "style-csp"
   | "worker-entry"
   | "worker-registration"
-  | "worker-status";
+  | "worker-status"
+  | "main-scanner-read"
+  | "main-scanner-source"
+  | "worker-enrollment-data"
+  | "worker-command-invoke"
+  | "worker-sovereign"
+  | "worker-account"
+  | "worker-budget-account"
+  | "worker-funding"
+  | "worker-from-units"
+  | "worker-bounds";
 
 export type bindingHook = {
   id: bindingSlot;

@@ -239,6 +239,7 @@ export function scanArchitecture(
       "scripts/**/*",
       "examples/**/*",
       "packages/*/src/**/*",
+      "packages/runtime/build/linkage/**/*",
       "packages/*/tests/**/*",
       "packages/*/package.json",
       "package.json",

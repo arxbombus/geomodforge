@@ -1,10 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { bootstrapSelectors, treasurySelectors } from "@geomodforge/bindings";
-import { type bindingGroup, type bindingSlot, macBuild } from "@geomodforge/contracts";
+import {
+  type bindingGroup,
+  type bindingSlot,
+  macBuild,
+  rendererLinkage,
+} from "@geomodforge/contracts";
+import { JSDOM, ResourceLoader } from "jsdom";
 import { expect, test, vi } from "vitest";
 
 const realms = ["main", "preload", "renderer", "worker"] as const;
@@ -14,6 +20,86 @@ async function readOutput(path: string): Promise<output> {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
+test("emits the canonical guarded recipe and all browser-production namespace exports", async () => {
+  const directory = new URL("../../dist/linkage/v1/", import.meta.url);
+  const worker = await readFile(new URL("worker.js", directory), "utf8");
+  const linkage = JSON.parse(await readFile(new URL("renderer-linkage.json", directory), "utf8"));
+  expect(linkage).toMatchObject({
+    version: 1,
+    runtimeRange: "0.0.0",
+    broker: "__geomodforgeRegisterV1",
+    roles: { script: "geomodforge/ui.js", optionalStyle: "geomodforge/styles.css" },
+  });
+  const packages = Object.values(rendererLinkage.specifiers);
+  const enumeration = spawnSync(
+    process.execPath,
+    [
+      "--conditions=browser",
+      "--conditions=production",
+      "--input-type=module",
+      "--eval",
+      `const roots = ${JSON.stringify(packages)};
+    const rows = [];
+    for (const specifier of roots) {
+      const namespace = await import(specifier);
+      if (namespace.isServer === true) throw new Error("Expected browser namespace");
+      for (const name of Object.keys(namespace)) rows.push({ specifier, name, hostKey: specifier + ":" + name });
+    }
+    process.stdout.write(JSON.stringify(rows));`,
+    ],
+    { cwd: new URL("../../", import.meta.url), encoding: "utf8" },
+  );
+  expect(enumeration.stderr).toBe("");
+  expect(enumeration.status).toBe(0);
+  expect(linkage.imports).toHaveLength(JSON.parse(enumeration.stdout).length);
+  expect(linkage.imports).toEqual(expect.arrayContaining(JSON.parse(enumeration.stdout)));
+  expect(linkage.imports.map(({ hostKey }: { hostKey: string }) => hostKey)).toEqual(
+    linkage.imports.map(({ hostKey }: { hostKey: string }) => hostKey).sort(),
+  );
+  expect(worker).toMatch(/^[\x20-\x7e\n]+\n$/);
+  const command = vi.fn();
+  runInNewContext(worker, { geo: { command } });
+  expect(command).not.toHaveBeenCalled();
+  const read = vi.fn();
+  const credit = vi.fn();
+  runInNewContext(worker, {
+    geo: { command, geomodforgeTreasury: Object.freeze({ read, credit }) },
+  });
+  expect(command.mock.calls.map(([name, options]) => [name, options])).toEqual([
+    ["geomodforge_treasury_read", { rules: false }],
+    ["geomodforge_treasury_credit", { rules: true }],
+  ]);
+  const args = ["connection", "session", 1, "request"];
+  command.mock.calls[0]?.[2](args);
+  command.mock.calls[1]?.[2](args);
+  expect(read.mock.calls[0]?.[0]).toBe(args);
+  expect(credit.mock.calls[0]?.[0]).toBe(args);
+});
+
+test("rejects command collisions before writing build artifacts", async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "geomodforge-linkage-"));
+  try {
+    const commands = join(scratch, "commands.json");
+    const output = join(scratch, "output");
+    const build = () =>
+      spawnSync(
+        process.execPath,
+        ["scripts/build-runtime.ts", "--native-commands", commands, "--out-dir", output],
+        { encoding: "utf8" },
+      );
+    for (const names of [["example", "example"], ["geomodforge_treasury_credit"]]) {
+      await writeFile(commands, JSON.stringify([names]));
+      expect(build().stderr).toContain("Invalid, duplicate or reserved native command");
+      expect(await readdir(scratch)).toEqual(["commands.json"]);
+    }
+    await writeFile(commands, JSON.stringify([["example"], ["example"]]));
+    const result = build();
+    expect(result.status, result.stderr).toBe(0);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+});
+
 test.each(realms)("loads the %s classic entry in isolation", async (realm) => {
   const output = JSON.parse(
     await readFile(new URL(`../../dist/${realm}.json`, import.meta.url), "utf8"),
@@ -21,39 +107,32 @@ test.each(realms)("loads the %s classic entry in isolation", async (realm) => {
   const entry = runInNewContext(`${output.code}\n__geomodforge_${realm}`);
   expect(entry.label).toEqual({
     realm,
-    key: { build: macBuild, generatorRevision: "3", bindingSchemaVersion: 1 },
+    key: { build: macBuild, generatorRevision: "4", bindingSchemaVersion: 1 },
   });
   expect(entry.label).toEqual(output.label);
   expect(Object.keys(output.snippets)).toEqual([]);
 });
 
 async function exerciseManager(preload: output, renderer: output) {
-  class Element {
-    ownerDocument = document;
-    children: Element[] = [];
-    parentElement?: Element;
-    shadow?: Element;
-    hidden = false;
-    textContent = "";
-    onclick?: () => Promise<void>;
-    get firstChild(): Element | null {
-      return this.children[0] ?? null;
-    }
-    append(child: Element) {
-      this.children.push(child);
-      child.parentElement = this;
-    }
-    remove() {
-      const parent = this.parentElement;
-      if (parent) parent.children = parent.children.filter((child) => child !== this);
-    }
-    attachShadow() {
-      this.shadow = new Element();
-      return this.shadow;
+  const script = "geomodforge://ui/lease/ui.js";
+  const roleSource = `globalThis.${rendererLinkage.broker}(document.currentScript, imports => {
+    globalThis.captureImports(imports);
+    return register => register({ title: "Admitted", component: globalThis.component });
+  });`;
+  const manifest = new URL("../../dist/linkage/v1/renderer-linkage.json", import.meta.url);
+  const { imports } = JSON.parse(await readFile(manifest, "utf8"));
+  const loadRole = vi.fn((_url: string) => Promise.resolve(Buffer.from(roleSource)));
+  class Resources extends ResourceLoader {
+    override fetch(url: string): ReturnType<ResourceLoader["fetch"]> {
+      return url === script ? Object.assign(loadRole(url), { abort() {} }) : null;
     }
   }
-  const document = { createElement: () => new Element() };
-  const outlet = new Element();
+  const dom = new JSDOM("<main></main>", { resources: new Resources(), runScripts: "dangerously" });
+  const window = dom.window;
+  const document = window.document;
+  const manager = document.querySelector("main");
+  if (!manager) throw new Error("Expected manager outlet");
+  const outlet = manager;
   let status = "approval-required";
   const row = {
     id: "mod",
@@ -63,7 +142,6 @@ async function exerciseManager(preload: output, renderer: output) {
   };
   let inventory: (typeof row)[] = [];
   let pendingList: Promise<void> | undefined;
-  const script = "geomodforge://ui/lease/ui.js";
   const invoke = vi.fn(async (channel: string) => {
     switch (channel) {
       case "geomodforge:runtime:list":
@@ -78,12 +156,18 @@ async function exerciseManager(preload: output, renderer: output) {
       case "geomodforge:runtime:subscribe":
         return "subscription";
       case "geomodforge:runtime:view":
-        return { handle: "row", revision: 0, pairing: null, script, unavailable: [] };
+        return {
+          handle: "row",
+          revision: 0,
+          pairing: null,
+          script,
+          unavailable: [],
+          treasury: "not-declared" as const,
+        };
       default:
         return true;
     }
   });
-  const window = { document, addEventListener: vi.fn(), geomodforge: undefined as unknown };
   runInNewContext(preload.snippets["preload-desktop"] ?? "", {
     contextBridge: {
       exposeInMainWorld: (_key: string, api: unknown) => {
@@ -93,14 +177,19 @@ async function exerciseManager(preload: output, renderer: output) {
     ipcRenderer: { invoke, on: vi.fn(), removeListener: vi.fn() },
   });
   const component = vi.fn(() => "Admitted page");
-  const loadRole = vi.fn(async () => ({
-    register: (register: (page: unknown) => void) => {
-      register({ title: "Admitted", component });
-    },
-  }));
+  const captureImports = vi.fn<(imports: Record<string, unknown>) => void>();
   const clear = { clear: vi.fn(), release: vi.fn(), flush: vi.fn() };
-  const shell = runInNewContext(
-    `
+  Object.assign(window, {
+    component,
+    captureImports,
+    A: () => outlet,
+    T: clear,
+    q: clear,
+    R: clear,
+    C: clear,
+    e: { classList: { add: vi.fn() } },
+  });
+  const shell = window.eval(`
     let c=false, h="manage";
     ${renderer.snippets["renderer-manager"]}}
     ${bootstrapSelectors.find(({ id }) => id === "renderer-manager-close")?.literal}
@@ -108,22 +197,9 @@ async function exerciseManager(preload: output, renderer: output) {
     function te() { ie(undefined); }
     function re() { te(); }
     re();
-    ${renderer.snippets["renderer-shell"]?.replace("import(url)", "loadRole(url)")}window.__geo={};
+    ${renderer.snippets["renderer-shell"]}window.__geo={};
     ({ open() { c=true; }, select: ie, close: Ie });
-  `,
-    {
-      window,
-      queueMicrotask,
-      document,
-      loadRole,
-      A: () => outlet,
-      T: clear,
-      q: clear,
-      R: clear,
-      C: clear,
-      e: { classList: { add: vi.fn() } },
-    },
-  );
+  `) as { open(): void; select(selection: typeof row): void; close(): void };
   expect(clear.clear).toHaveBeenCalledTimes(2);
   expect(invoke).not.toHaveBeenCalled();
   inventory = [row];
@@ -140,7 +216,7 @@ async function exerciseManager(preload: output, renderer: output) {
     const before = actionCount();
     try {
       shell.select(copy);
-      await outlet.firstChild?.firstChild?.onclick?.();
+      outlet.querySelector("button")?.click();
       expect(actionCount()).toBe(before);
       expect(outlet.firstChild).toBeNull();
     } finally {
@@ -161,12 +237,27 @@ async function exerciseManager(preload: output, renderer: output) {
   await vi.waitFor(() =>
     expect(outlet.firstChild?.firstChild?.textContent).toBe("Approve Geo ModForge page"),
   );
-  await outlet.firstChild?.firstChild?.onclick?.();
+  outlet.querySelector("button")?.click();
   expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:approve", "row");
   status = "admitted";
   shell.select(row);
+  await vi.waitFor(() => expect(captureImports).toHaveBeenCalledOnce());
+  const hostImports = captureImports.mock.calls[0]?.[0] ?? {};
+  expect(Object.keys(hostImports)).toEqual(
+    imports.map(({ hostKey }: { hostKey: string }) => hostKey),
+  );
+  const { solid, web } = rendererLinkage.specifiers;
+  expect(hostImports[`${solid}:For`]).toBeTypeOf("function");
+  expect(hostImports[`${solid}:For`]).toBe(hostImports[`${web}:For`]);
   await vi.waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:mount", "row", null, 0, script, true),
+    expect(invoke).toHaveBeenCalledWith(
+      "geomodforge:runtime:mount",
+      "row",
+      null,
+      0,
+      script,
+      "applied",
+    ),
   );
   expect(component).toHaveBeenCalledOnce();
   expect(loadRole).toHaveBeenCalledExactlyOnceWith(script);
@@ -184,11 +275,12 @@ async function exerciseManager(preload: output, renderer: output) {
   await vi.waitFor(() =>
     expect(outlet.firstChild?.firstChild?.textContent).toBe("Withdraw Geo ModForge page approval"),
   );
-  await outlet.firstChild?.firstChild?.onclick?.();
+  outlet.querySelector("button")?.click();
   expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:withdraw", "row");
   shell.close();
   expect(outlet.firstChild).toBeNull();
   expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:unsubscribe", "subscription");
+  window.close();
 }
 
 function group(selectors: typeof bootstrapSelectors): bindingGroup {
@@ -222,7 +314,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
   try {
     const packPath = join(scratch, "pack.json");
     const reportPath = join(scratch, "report.json");
-    const key = { build: macBuild, generatorRevision: "3", bindingSchemaVersion: 1 };
+    const key = { build: macBuild, generatorRevision: "4", bindingSchemaVersion: 1 };
     const available = { kind: "available" };
     const unavailable = { kind: "unavailable", diagnostic: { code: "binding/anchor-missing" } };
     async function build(pack: unknown, report: unknown) {
@@ -301,7 +393,13 @@ test("bound builds preserve startup, manager folder identity and worker construc
         geomodforge: {
           list: async () => [{ handle: "handle", id: "mod" }],
           subscribe: async () => vi.fn(),
-          view: async () => ({ handle: "handle", pairing: null, revision: 0 }),
+          view: async () => ({
+            handle: "handle",
+            pairing: null,
+            revision: 0,
+            script: "geomodforge://ui/fixture/ui.js",
+          }),
+          claim: async () => true,
           mount: async () => true,
         },
       };
@@ -325,7 +423,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
           publish(s) { return ${publish ?? "undefined"}; },
           runtime: globalThis.__geomodforge_renderer,
         })`,
-        { window, ygt: { attach } },
+        { window: Object.assign(window, { top: window }), AbortController, ygt: { attach } },
       );
       if (publish) {
         expect(scenario.publish(first)).toBe(5);
@@ -378,6 +476,29 @@ test("bound builds preserve startup, manager folder identity and worker construc
       expect(trace).toEqual(["self", "host"]);
       expect(Boolean(publish)).toBe(complete);
       expect(worker.snippets["worker-enrollment"]).toBeUndefined();
+      const scannerRead = main.snippets["main-scanner-read"];
+      const scannerSource = main.snippets["main-scanner-source"];
+      expect(Boolean(scannerRead && scannerSource)).toBe(complete);
+      if (scannerRead && scannerSource) {
+        const scan = runInNewContext(
+          `(async (entry, manifest, context, decode) => {
+            let text;
+            ${scannerRead} catch (error) { throw error; }
+            const digestInput = text;
+            const result = {};
+            ${scannerSource}
+            return [digestInput, result.script.source];
+          })`,
+        );
+        const readFile = vi.fn(async () => Buffer.from("\uFEFFsample"));
+        const decode = (bytes: Buffer) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        const entry = { file: "worker.js", limit: 100 };
+        await expect(
+          scan(entry, { data: { "geomodforge-package": "package.json" } }, { readFile }, decode),
+        ).resolves.toEqual(["sample", "\uFEFFsample"]);
+        expect(readFile).toHaveBeenCalledExactlyOnceWith("worker.js", 100);
+        await expect(scan(entry, {}, { readFile }, decode)).resolves.toEqual(["sample", "sample"]);
+      }
       if (complete) {
         const observed = runInNewContext(
           `
@@ -411,7 +532,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
           modId: "reserved",
           version: "1.0.0",
           file: "worker.js",
-          source: "must not execute",
+          source: await readFile(join(scratch, "linkage/v1/worker.js"), "utf8"),
           data: {
             "geomodforge-package": JSON.stringify({
               formatVersion: 1,

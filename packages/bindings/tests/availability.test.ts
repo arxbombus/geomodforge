@@ -96,3 +96,29 @@ test.each(["missing", "changed", "a directory"])(
     });
   },
 );
+
+test("a missing reserved-source scanner edit disables only treasury", async () => {
+  await fixture(async ({ inputs, target }) => {
+    const initial = await generateForTarget(inputs, target);
+    const outcome = await generateForTarget(inputs, {
+      ...target,
+      treasury: [
+        ...target.treasury,
+        {
+          id: "main-scanner-source",
+          realm: "main",
+          source: { kind: "packed", path: "electron/main.js" },
+          literal: "restoreReservedSource()",
+          operation: "replace",
+        },
+      ],
+    });
+    if (initial.kind !== "ok" || outcome.kind !== "ok") throw new Error("Expected keyed outputs");
+    expect(outcome.value.pack.boot).toEqual(initial.value.pack.boot);
+    expect(outcome.value.pack.capabilities).toEqual({});
+    expect(outcome.value.report.capabilities.treasury).toMatchObject({
+      kind: "unavailable",
+      diagnostic: { code: "binding/anchor-missing" },
+    });
+  });
+});

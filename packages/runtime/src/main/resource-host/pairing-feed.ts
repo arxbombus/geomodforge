@@ -33,7 +33,13 @@ export function pairingFeed(profile: string, files: files): openFeed {
           const roles = new Map<Parameters<roleBytes["get"]>[0], Uint8Array>();
           roles.set("renderer-entry", await files.readRole(root, "ui.js"));
           if (metadata.style) roles.set("renderer-style", await files.readRole(root, "styles.css"));
-          return { ...metadata, roles };
+          return {
+            id: metadata.id,
+            scope: metadata.scope,
+            baseline: metadata.baseline,
+            revision,
+            roles,
+          };
         });
       });
       return () => {

@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { decideLaunch } from "../src/main/admission/launch.js";
 import { nativeConsent } from "../src/main/admission/renderer-consent.js";
+import { workerSupplier } from "../src/main/admission/worker-grants.js";
 import { captureInventory, type nativeHost } from "../src/main/native-inventory/inventory.js";
 
 test("a malformed reserved peer stays inert and cannot substitute opened role bytes", async () => {
@@ -59,6 +60,8 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
     profile: "profile",
     sdkVersion: "0.1.0",
     runtimeVersion: "0.0.0",
+    issuedRuntimeRange: "0.0.0",
+    workerRecipe: "good",
     capabilities: [],
     canonicalFolder: async (root: string) => root,
     readRole: async () => original,
@@ -73,7 +76,7 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
   const decision = await decideLaunch(capture, policy);
   original[0] = 9;
   expect(decision.ordinary).toEqual([input.scripts[2]]);
-  expect([...decision.eligible.values()].map(({ source }) => source)).toEqual(["good"]);
+  expect(decision.eligible.size).toBe(0);
   expect(decision.rows[0]?.public.rowKey).toBe("local:good|good");
   expect(decision.rows.map(({ public: row }) => row.status)).toEqual(["admitted", "refused"]);
   expect(decision.rows[0]?.view?.roles.get("renderer-entry")).toEqual(Uint8Array.of(1, 2));
@@ -81,6 +84,36 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
   const relaunched = await decideLaunch(capture, { ...policy, approved: () => false });
   expect(relaunched.eligible.size).toBe(0);
   expect(relaunched.rows[0]?.public.status).toBe("approval-required");
+  const peer = capture[1];
+  if (!peer?.joined) throw new Error("Missing peer fixture");
+  peer.joined.script.source = "good";
+  peer.joined.script.data["geomodforge-package"] = JSON.stringify({
+    ...JSON.parse(descriptor),
+    optionalCapabilities: [],
+  });
+  let allowed = true;
+  const mapped = await decideLaunch(capture, {
+    ...policy,
+    capabilities: ["treasury"],
+    approved: () => allowed,
+  });
+  expect(mapped.rows.map(({ public: row }) => row.status)).toEqual(["admitted", "admitted"]);
+  expect(mapped.eligible.size).toBe(1);
+  const supply = workerSupplier(capture, mapped.eligible, () => allowed, policy.newHandle);
+  const firstSupply = supply();
+  expect(firstSupply.map(({ modId }) => modId)).toEqual(["good", "ordinary"]);
+  expect(firstSupply[0]?.data["@geomodforge/launch-grant"]).not.toBe(
+    supply()[0]?.data["@geomodforge/launch-grant"],
+  );
+  allowed = false;
+  expect(supply()).toEqual([input.scripts[2]]);
+  for (const badSource of ["\uFEFFgood", "good\n", "goof"]) {
+    first.source = badSource;
+    first.data["geomodforge-package"] = descriptor;
+    const refused = await decideLaunch(captureInventory(input), policy);
+    expect(refused.rows[0]?.public.status).toBe("refused");
+  }
+  first.source = "good";
   for (const constraint of [
     { requiredCapabilities: ["treasury"], optionalCapabilities: [] },
     { sdkRange: "9.0.0" },

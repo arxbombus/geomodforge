@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
 import { campaignSession } from "../src/renderer/session/campaign.js";
 import { nativeCampaign } from "../src/renderer/session/native.js";
+import { treasuryResponse } from "../src/renderer/session/treasury-reply.js";
+import { treasuryCommandCode } from "../src/shared/treasury-names.js";
 
 test("promotion clears old owners before cleanup and drops late replies after reacquisition", async () => {
   const session = campaignSession();
@@ -164,3 +166,204 @@ test.each(["operation", "request"] as const)(
     ).resolves.toBeUndefined();
   },
 );
+
+test("treasury binds to the worker stamp and settles pending operations on transport loss", async () => {
+  vi.stubGlobal("runtimeTreasuryNames", { read: "read", credit: "credit" });
+  try {
+    const campaign = nativeCampaign();
+    const token = campaign.mount("mod", 1, vi.fn());
+    const context = campaign.context("granted", () => token);
+    expect(campaign.context("not-declared", () => token).treasury()).toEqual({
+      kind: "unavailable",
+      reason: "not-declared",
+    });
+    expect(campaign.context("unavailable-on-build", () => token).treasury()).toEqual({
+      kind: "unavailable",
+      reason: "unavailable-on-build",
+    });
+    expect(context.treasury()).toEqual({ kind: "unavailable", reason: "no-active-campaign" });
+    const edge = Promise.withResolvers<unknown>();
+    let lose = () => {};
+    const session = {
+      client: {
+        worker: { id: "transport" },
+        sessionEpoch: 3,
+        closed: false,
+        status: { sessionId: 7, sessionEpoch: 3, connectionId: crypto.randomUUID() },
+        on: () => () => {},
+      },
+      on: (_event: "error", close: () => void) => {
+        lose = close;
+        return () => {};
+      },
+      dispose: async () => {},
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn(),
+      queryView: vi.fn(),
+      command: vi.fn((_, [payload]) => {
+        if (payload.name === "credit") return edge.promise;
+        return Promise.resolve({
+          ok: true,
+          code: "mod.command",
+          data: {
+            modId: "mod",
+            name: "read",
+            json: JSON.stringify({
+              owner: {
+                modId: "mod",
+                campaign: {
+                  connectionId: payload.args[0],
+                  sessionId: payload.args[1],
+                  sessionEpoch: payload.args[2],
+                },
+              },
+              requestId: payload.args[3],
+              operation: "read",
+              outcome: { kind: "issue", reason: "read-failed" },
+            }),
+          },
+        });
+      }),
+    };
+    campaign.promote(
+      () => {},
+      () => session,
+    );
+    const access = context.treasury();
+    if (access.kind !== "available") throw new Error("Expected treasury");
+    await expect(access.value.read()).resolves.toEqual({ kind: "issue", reason: "read-failed" });
+    const settled = vi.fn();
+    const pending = access.value.creditBn(1).then(settled);
+    expect(session.command.mock.calls[1]).toEqual([
+      "executeModScriptCommand",
+      [
+        {
+          modId: "mod",
+          name: "credit",
+          args: [session.client.status.connectionId, "7", 3, expect.any(String), 1],
+        },
+      ],
+    ]);
+    lose();
+    await pending;
+    expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: "issue", reason: "outcome-unknown" });
+    edge.resolve({ ok: false, code: "mod.commandUnknown", data: { modId: "mod", name: "credit" } });
+    await edge.promise;
+    await expect(access.value.creditBn(1)).resolves.toEqual({
+      kind: "issue",
+      reason: "session-ended",
+    });
+    expect(context.treasury()).toEqual({ kind: "unavailable", reason: "session-ended" });
+    expect(settled).toHaveBeenCalledOnce();
+    expect(session.command).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test.each([
+  {
+    code: treasuryCommandCode.unknown,
+    kind: "unavailable",
+    read: "unavailable",
+    credit: "unavailable",
+  },
+  {
+    code: treasuryCommandCode.modFailed,
+    kind: "unavailable",
+    read: "unavailable",
+    credit: "unavailable",
+  },
+  {
+    code: treasuryCommandCode.refused,
+    kind: "refused",
+    read: "read-failed",
+    credit: "credit-rejected",
+  },
+  {
+    code: treasuryCommandCode.commandFailed,
+    kind: "command-failed",
+    read: "read-failed",
+    credit: "outcome-unknown",
+  },
+  {
+    code: treasuryCommandCode.completed,
+    kind: "malformed",
+    read: "read-failed",
+    credit: "outcome-unknown",
+  },
+  { code: treasuryCommandCode.completed, kind: "matched", read: undefined, credit: undefined },
+])("projects a native $code response classified as $kind", async ({ code, kind, read, credit }) => {
+  vi.stubGlobal("runtimeTreasuryNames", { read: "read", credit: "credit" });
+  try {
+    const campaign = nativeCampaign();
+    const token = campaign.mount("mod", 1, vi.fn());
+    const status = { sessionId: 7, sessionEpoch: 3, connectionId: crypto.randomUUID() };
+    const classifications: string[] = [];
+    const session = {
+      client: {
+        worker: { id: "transport" },
+        sessionEpoch: 3,
+        closed: false,
+        status,
+        on: () => () => {},
+      },
+      on: () => () => {},
+      dispose: async () => {},
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn(),
+      queryView: vi.fn(),
+      command: vi.fn(async (_, [{ name, args }]) => {
+        const data = { modId: "mod", name };
+        const identity = {
+          owner: { modId: "mod", campaign: { ...status, sessionId: "7" } },
+          requestId: args[3],
+        };
+        const request =
+          name === "read"
+            ? { ...identity, operation: "read" as const }
+            : { ...identity, operation: "credit" as const, amountBn: 1 };
+        const outcome =
+          name === "read"
+            ? { kind: "ok", value: { balanceBn: 1 } }
+            : { kind: "ok", value: { beforeBn: 1, afterBn: 2 } };
+        const response =
+          code === treasuryCommandCode.completed
+            ? {
+                ok: true,
+                code,
+                data: {
+                  ...data,
+                  json:
+                    kind === "matched"
+                      ? JSON.stringify({ ...identity, operation: request.operation, outcome })
+                      : "{",
+                },
+              }
+            : { ok: false, code, data };
+        classifications.push(treasuryResponse(response, request, name).kind);
+        return response;
+      }),
+    };
+    campaign.promote(
+      () => {},
+      () => session,
+    );
+    const access = campaign.context("granted", () => token).treasury();
+    if (access.kind !== "available") throw new Error("Expected treasury");
+    await expect(access.value.read()).resolves.toEqual(
+      read ? { kind: "issue", reason: read } : { kind: "ok", value: { balanceBn: 1 } },
+    );
+    expect(session.command).toHaveBeenCalledOnce();
+    session.command.mockClear();
+    await expect(access.value.creditBn(1)).resolves.toEqual(
+      credit
+        ? { kind: "issue", reason: credit }
+        : { kind: "ok", value: { beforeBn: 1, afterBn: 2 } },
+    );
+    expect(session.command).toHaveBeenCalledOnce();
+    expect(classifications).toEqual([kind, kind]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

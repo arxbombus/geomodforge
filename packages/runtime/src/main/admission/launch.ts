@@ -4,17 +4,16 @@ import {
   reservedDescriptorKey,
   reservedDescriptorPath,
 } from "@geomodforge/contracts";
-import {
-  type inventoryRecord,
-  type nativeScript,
-  ordinaryRecords,
-} from "../../shared/inventory-record.js";
+import { type inventoryRecord, ordinaryRecords } from "../../shared/inventory-record.js";
 import type { launchRow, roleBytes, scope } from "../../shared/launch-record.js";
+import type { workerGrant } from "./worker-grants.js";
 
 type launchOptions = {
   profile: string;
   sdkVersion: string;
   runtimeVersion: string;
+  workerRecipe: string;
+  issuedRuntimeRange: string;
   capabilities: readonly string[];
   canonicalFolder(root: string): Promise<string>;
   readRole(root: string, relative: string): Promise<Uint8Array>;
@@ -25,7 +24,7 @@ type launchOptions = {
 
 export async function decideLaunch(records: readonly inventoryRecord[], host: launchOptions) {
   const rows: launchRow[] = [];
-  const eligible = new Map<string, nativeScript>();
+  const eligible = new Map<inventoryRecord, workerGrant>();
   for (const record of records) {
     if (!record.reserved) continue;
     const handle = host.newHandle();
@@ -57,7 +56,9 @@ export async function decideLaunch(records: readonly inventoryRecord[], host: la
         decoded.value;
       if (
         matchVersionRange(host.sdkVersion, sdkRange) !== "compatible" ||
+        runtimeRange !== host.issuedRuntimeRange ||
         matchVersionRange(host.runtimeVersion, runtimeRange) !== "compatible" ||
+        script.source !== host.workerRecipe ||
         requiredCapabilities.some((cap) => !host.capabilities.includes(cap))
       )
         continue;
@@ -75,13 +76,17 @@ export async function decideLaunch(records: readonly inventoryRecord[], host: la
       const bytes = new Map<Parameters<roleBytes["get"]>[0], Uint8Array>();
       for (const role of roles)
         bytes.set(role.role, Uint8Array.from(await host.readRole(root, role.path)));
+      const declared =
+        requiredCapabilities.includes("treasury") || optionalCapabilities.includes("treasury");
+      const granted = declared && host.capabilities.includes("treasury");
       row.view = {
+        treasury: granted ? "granted" : declared ? "unavailable-on-build" : "not-declared",
         scope,
         roles: bytes,
         unavailable: optionalCapabilities.filter((cap) => !host.capabilities.includes(cap)),
         baseline: host.digest(JSON.stringify([manifest, fingerprint, descriptor, script.source])),
       };
-      eligible.set(handle, script);
+      if (granted) eligible.set(record, { scope, script });
       row.public.status = "admitted";
     } catch {
       row.public.status = "refused";

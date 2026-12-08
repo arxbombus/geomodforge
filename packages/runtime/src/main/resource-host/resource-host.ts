@@ -1,5 +1,11 @@
 import { retire } from "../../shared/dispose.js";
-import { checkArgs, type generationNotice, type operation } from "../../shared/generation-wire.js";
+import {
+  checkArgs,
+  generationEvent,
+  type generationNotice,
+  mountResult,
+  type operation,
+} from "../../shared/generation-wire.js";
 import type { launchRow, scope } from "../../shared/launch-record.js";
 import { devPairing, type openFeed } from "./dev-pairing.js";
 import { type documentLease, rendererRoles } from "./renderer-roles.js";
@@ -16,7 +22,16 @@ type hostOptions = {
   openFeed: openFeed;
 };
 type issued = ReturnType<ReturnType<typeof rendererRoles>["issue"]>;
-type delivery = { applied?: issued; candidate?: issued; pair?: ReturnType<typeof devPairing> };
+type publication = issued["input"];
+type delivery = {
+  applied?: issued;
+  candidate?: issued;
+  claimed?: issued;
+  detachPending?: boolean;
+  failed?: issued;
+  queued?: publication;
+  pair?: ReturnType<typeof devPairing>;
+};
 
 export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
   const roles = rendererRoles(host.newId);
@@ -32,30 +47,44 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
   >();
   const byHandle = new Map(rows.map((row) => [row.public.handle, row]));
 
-  function notify(document: frameDocument, handle: string, view: generationNotice["view"]) {
+  function notify(document: frameDocument, notice: generationNotice) {
     if (!document.current()) return;
     for (const [subscription, watched] of documents.get(document)?.listeners ?? []) {
-      if (watched === handle) document.send(subscription, { handle, view });
+      if (watched === notice.handle) document.send(subscription, notice);
     }
+  }
+
+  function publish(document: frameDocument, state: delivery, input: publication) {
+    if (state.detachPending) return;
+    delete state.failed;
+    if (state.claimed) {
+      state.queued = input;
+      return;
+    }
+    state.candidate?.revoke();
+    state.candidate = roles.issue(document, input);
+    notify(document, {
+      handle: input.handle,
+      kind: generationEvent.publication,
+      view: state.candidate.view,
+    });
   }
 
   function detach(state: delivery) {
     const pair = state.pair;
     delete state.pair;
-    if (state.candidate?.view.pairing) {
-      state.candidate.revoke();
-      delete state.candidate;
-    }
-    if (state.applied?.view.pairing) {
-      state.applied.revoke();
-      delete state.applied;
-    }
+    delete state.detachPending;
+    delete state.queued;
+    delete state.failed;
+    state.candidate?.revoke();
+    delete state.candidate;
+    delete state.claimed;
     if (pair) retire(pair.detach);
   }
 
   function stop(state: delivery) {
     state.applied?.revoke();
-    state.candidate?.revoke();
+    delete state.applied;
     detach(state);
   }
 
@@ -78,7 +107,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
     async invoke(document: frameDocument | undefined, operation: operation, args: unknown[]) {
       if (!document?.current() || !checkArgs(operation, args))
         throw new Error("Renderer operation refused");
-      const [handle, pairing, revision, script, mounted] = args;
+      const [handle, pairing, revision, script, result] = args;
       const state = documents.get(document) ?? {
         deliveries: new Map<string, delivery>(),
         listeners: new Map<string, string>(),
@@ -142,17 +171,15 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
             admitted,
             document,
             host.openFeed,
-            (revision, bytes) => {
-              current.candidate?.revoke();
-              current.candidate = roles.issue(document, {
+            (revision, bytes) =>
+              publish(document, current, {
                 handle,
                 pairing: id,
                 revision,
                 roles: bytes,
                 unavailable: admitted.unavailable,
-              });
-              notify(document, handle, current.candidate.view);
-            },
+                treasury: admitted.treasury,
+              }),
           );
           return true;
         }
@@ -167,45 +194,90 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
               value.deliveries.delete(handle);
               stop(tracked);
             }
-            notify(owner, handle, null);
+            notify(owner, { handle, kind: generationEvent.withdrawn, view: null });
             removeListeners(value.listeners, handle);
           }
         }
         return true;
       }
       if (operation === "detach") {
-        if (!delivery.pair) return false;
-        detach(delivery);
-        notify(document, handle, null);
+        if (!delivery.pair || delivery.detachPending) return false;
+        if (delivery.claimed) {
+          delivery.detachPending = true;
+          delete delivery.queued;
+          retire(delivery.pair.detach);
+        } else {
+          detach(delivery);
+          notify(document, { handle, kind: generationEvent.detached, view: null });
+        }
         return true;
       }
-      if (!row.view || revoked.has(handle)) return operation === "view" ? null : false;
+      if (!row.view || revoked.has(handle))
+        return operation === "view" || operation === "retry" ? null : false;
       if (operation === "view") {
         const issued = delivery.candidate ?? delivery.applied;
         if (issued) return issued.view;
+        if (delivery.failed) return null;
         delivery.candidate = roles.issue(document, {
           handle,
           pairing: null,
           revision: 0,
           roles: row.view.roles,
           unavailable: row.view.unavailable,
+          treasury: row.view.treasury,
         });
         return delivery.candidate.view;
       }
+      const matches = (item: issued | undefined): item is issued =>
+        !!item &&
+        item.view.pairing === pairing &&
+        item.view.revision === revision &&
+        item.view.script === script;
+      if (operation === "retry") {
+        if (
+          !matches(delivery.failed) ||
+          (pairing !== null && !delivery.pair?.current(delivery.failed.view.revision))
+        )
+          return null;
+        delivery.candidate = roles.issue(document, delivery.failed.input);
+        delete delivery.failed;
+        return delivery.candidate.view;
+      }
       const candidate = delivery.candidate;
-      if (
-        !candidate ||
-        candidate.view.pairing !== pairing ||
-        candidate.view.revision !== revision ||
-        candidate.view.script !== script ||
-        (candidate.view.pairing !== null && !delivery.pair?.current(candidate.view.revision))
-      )
+      if (!matches(candidate)) return false;
+      if (operation === "claim") {
+        if (
+          delivery.claimed ||
+          (pairing !== null && !delivery.pair?.current(candidate.view.revision))
+        )
+          return false;
+        delivery.claimed = candidate;
+        return true;
+      }
+      if (result === mountResult.stageRejected ? delivery.claimed : delivery.claimed !== candidate)
         return false;
+
       delete delivery.candidate;
-      if (mounted) {
+      delete delivery.claimed;
+      if (result === mountResult.applied) {
         delivery.applied?.revoke();
         delivery.applied = candidate;
-      } else candidate.revoke();
+      } else {
+        candidate.revoke();
+        if (result === mountResult.mountFailed) {
+          delivery.applied?.revoke();
+          delete delivery.applied;
+          delivery.failed = candidate;
+        }
+      }
+      if (delivery.detachPending) {
+        detach(delivery);
+        notify(document, { handle, kind: generationEvent.detached, view: null });
+        return true;
+      }
+      const queued = delivery.queued;
+      delete delivery.queued;
+      if (queued) publish(document, delivery, queued);
       return true;
     },
   };

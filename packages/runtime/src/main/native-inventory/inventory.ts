@@ -1,6 +1,7 @@
 import { reservedDescriptorKey } from "@geomodforge/contracts";
 
 import type { inventoryRecord, manifest, nativeScript } from "../../shared/inventory-record.js";
+import { launchGrantKey, stripLaunchGrant } from "../../shared/launch-grant.js";
 
 import type { presentation } from "./presentation.js";
 
@@ -77,7 +78,12 @@ export function captureInventory(host: nativeHost): inventoryRecord[] {
       id,
       version: row?.version ?? "",
       reserved,
-      ordinary: reserved ? undefined : script,
+      ordinary:
+        reserved || !script
+          ? undefined
+          : Object.hasOwn(script.data, launchGrantKey)
+            ? { ...script, data: stripLaunchGrant(script.data) }
+            : script,
       joined,
     };
   });

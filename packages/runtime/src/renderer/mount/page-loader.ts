@@ -1,60 +1,70 @@
-import type { compiledEntry } from "@geomodforge/contracts";
-import type { pageDefinition } from "@geomodforge/sdk";
+import type { authorContext, pageDefinition } from "@geomodforge/sdk";
 import { render } from "@solidjs/web";
+import { once } from "../../shared/dispose.js";
 import type { roleView } from "../../shared/generation-wire.js";
 
-export type importPage = (url: string) => Promise<{ register: compiledEntry<pageDefinition> }>;
+export type importPage = (url: string, signal: AbortSignal) => Promise<pageDefinition>;
 
-export async function loadPage(parent: HTMLElement, view: roleView, importPage: importPage) {
-  const container = parent.ownerDocument.createElement("div");
+export async function loadPage(
+  parent: HTMLElement,
+  view: roleView,
+  importPage: importPage,
+  context: authorContext,
+  signal: AbortSignal,
+) {
+  const document = parent.ownerDocument;
+  const container = document.createElement("div");
   container.hidden = true;
   const shadow = container.attachShadow({ mode: "open" });
-  const root = parent.ownerDocument.createElement("div");
-  shadow.append(root);
+  const title = document.createElement("h3");
+  const root = document.createElement("div");
+  shadow.append(title, root);
+  const discard = once(() => container.remove());
+  signal.addEventListener("abort", discard, { once: true });
+  parent.append(container);
   try {
-    const module = await importPage(view.script);
-    let page: pageDefinition | undefined;
-    module.register((value) => {
-      if (page) throw new Error("Duplicate Geo ModForge page registration");
-      page = value;
-    });
-    if (!page) throw new Error("Missing Geo ModForge page registration");
-    const { component } = page;
-    parent.append(container);
-    if (view.style) {
-      const link = parent.ownerDocument.createElement("link");
-      link.rel = "stylesheet";
-      link.href = view.style;
-      await new Promise<void>((resolve, reject) => {
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error("Unable to load the Geo ModForge stylesheet"));
-        shadow.prepend(link);
-      });
-    }
+    const style = view.style;
+    const stylesheet = style
+      ? new Promise<void>((resolve, reject) => {
+          const link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = style;
+          const finish = (error?: Error) => {
+            signal.removeEventListener("abort", abort);
+            link.onload = link.onerror = null;
+            if (error) reject(error);
+            else resolve();
+          };
+          const abort = () => finish(new Error("Geo ModForge stylesheet load aborted"));
+          if (signal.aborted) return abort();
+          signal.addEventListener("abort", abort, { once: true });
+          link.onload = () => finish();
+          link.onerror = () => finish(new Error("Unable to load the Geo ModForge stylesheet"));
+          shadow.prepend(link);
+        })
+      : undefined;
+    const [page] = await Promise.all([importPage(view.script, signal), stylesheet]);
+    if (signal.aborted) throw new Error("Geo ModForge page load aborted");
+    title.textContent = page.title;
     return {
       mount() {
-        const dispose = render(
-          () =>
-            component({
-              context: {
-                treasury: () => ({ kind: "unavailable", reason: "unavailable-on-build" }),
-              },
-            }),
-          root,
-        );
-        container.hidden = false;
-        return () => {
+        const dispose = render(() => page.component({ context }), root);
+        const close = once(() => {
           try {
             dispose();
           } finally {
-            container.remove();
+            discard();
           }
-        };
+        });
+        container.hidden = false;
+        return close;
       },
-      discard: () => container.remove(),
+      discard,
     };
   } catch (error) {
-    container.remove();
+    discard();
     throw error;
+  } finally {
+    signal.removeEventListener("abort", discard);
   }
 }

@@ -1,5 +1,5 @@
 import type { rendererRole } from "@geomodforge/contracts";
-import type { statusRow } from "./generation-wire.js";
+import type { statusRow, treasuryAccess } from "./generation-wire.js";
 
 export type scope = { profile: string; folder: string; id: string; version: string };
 export type roleBytes = ReadonlyMap<rendererRole["role"], Uint8Array>;
@@ -7,6 +7,7 @@ export type admittedView = {
   scope: scope;
   roles: roleBytes;
   unavailable: readonly string[];
+  treasury: treasuryAccess;
   baseline: string;
 };
 export type launchRow = {

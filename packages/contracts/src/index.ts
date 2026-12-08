@@ -28,7 +28,13 @@ export { compiledFormatVersion, decodeCompiledDescriptor } from "./mod/descripto
 export type { modId, modIdentity } from "./mod/identity.js";
 export type { nativeManifest } from "./mod/native-manifest.js";
 export { reservedDescriptorKey, reservedDescriptorPath } from "./mod/native-manifest.js";
-export type { compiledEntry, rendererRegistration, rendererRole } from "./mod/renderer-role.js";
+export {
+  type compiledEntry,
+  rendererLinkage,
+  type rendererRegistration,
+  type rendererRole,
+} from "./mod/renderer-role.js";
+export { readRecord } from "./read-record.js";
 export type { devGeneration } from "./session/development.js";
 export type { campaignKey, modSessionKey } from "./session/identity.js";
 export type {

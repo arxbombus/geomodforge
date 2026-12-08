@@ -1,3 +1,15 @@
+export const generationEvent = {
+  publication: "publication",
+  detached: "detached",
+  withdrawn: "withdrawn",
+} as const;
+
+export const mountResult = {
+  applied: "applied",
+  stageRejected: "stage-rejected",
+  mountFailed: "mount-failed",
+} as const;
+
 export type rowStatus = "approval-required" | "admitted" | "refused";
 export type statusRow = {
   handle: string;
@@ -6,6 +18,7 @@ export type statusRow = {
   rowKey: string | null;
   status: rowStatus;
 };
+export type treasuryAccess = "not-declared" | "unavailable-on-build" | "granted";
 export type roleView = {
   handle: string;
   revision: number;
@@ -13,8 +26,17 @@ export type roleView = {
   script: string;
   style?: string;
   unavailable: readonly string[];
+  treasury: treasuryAccess;
 };
-export type generationNotice = { handle: string; view: roleView | null };
+export type generationNotice =
+  | { handle: string; kind: typeof generationEvent.publication; view: roleView }
+  | {
+      handle: string;
+      kind: typeof generationEvent.detached | typeof generationEvent.withdrawn;
+      view: null;
+    };
+
+type candidate = [handle: string, pairing: string | null, revision: number, script: string];
 
 export type operations = {
   list: { args: []; reply: readonly statusRow[] };
@@ -25,14 +47,10 @@ export type operations = {
   withdraw: { args: [handle: string]; reply: boolean };
   pair: { args: [handle: string]; reply: boolean };
   detach: { args: [handle: string]; reply: boolean };
+  claim: { args: candidate; reply: boolean };
+  retry: { args: candidate; reply: roleView | null };
   mount: {
-    args: [
-      handle: string,
-      pairing: string | null,
-      revision: number,
-      script: string,
-      mounted: boolean,
-    ];
+    args: [...candidate, result: (typeof mountResult)[keyof typeof mountResult]];
     reply: boolean;
   };
 };
@@ -46,6 +64,8 @@ export const operationNames = [
   "withdraw",
   "pair",
   "detach",
+  "claim",
+  "retry",
   "mount",
 ] as const satisfies readonly operation[];
 
@@ -79,6 +99,9 @@ function view(value: unknown): value is roleView {
     (value.pairing === null || token(value.pairing)) &&
     roleUrl(value.script, "/ui.js") &&
     (value.style === undefined || roleUrl(value.style, "/styles.css")) &&
+    (value.treasury === "not-declared" ||
+      value.treasury === "unavailable-on-build" ||
+      value.treasury === "granted") &&
     Array.isArray(value.unavailable) &&
     value.unavailable.every((cap) => typeof cap === "string")
   );
@@ -102,14 +125,17 @@ export function checkArgs<Name extends operation>(
   args: unknown[],
 ): args is operations[Name]["args"] {
   if (name === "list") return args.length === 0;
-  if (name === "mount")
+  if (name === "claim" || name === "retry" || name === "mount")
     return (
-      args.length === 5 &&
+      args.length === (name === "mount" ? 5 : 4) &&
       token(args[0]) &&
       (args[1] === null || token(args[1])) &&
       revision(args[2]) &&
       roleUrl(args[3], "/ui.js") &&
-      typeof args[4] === "boolean"
+      (name !== "mount" ||
+        args[4] === mountResult.applied ||
+        args[4] === mountResult.stageRejected ||
+        args[4] === mountResult.mountFailed)
     );
   return args.length === 1 && token(args[0]);
 }
@@ -121,6 +147,7 @@ export function checkReply<Name extends operation>(
   switch (name) {
     case "list":
       return Array.isArray(value) && value.every(status);
+    case "retry":
     case "view":
       return value === null || view(value);
     case "subscribe":
@@ -138,8 +165,12 @@ export function checkNotice(
     token(value.subscription) &&
     record(value.notice) &&
     token(value.notice.handle) &&
-    (value.notice.view === null ||
-      (view(value.notice.view) && value.notice.view.handle === value.notice.handle))
+    ((value.notice.kind === generationEvent.publication &&
+      view(value.notice.view) &&
+      value.notice.view.handle === value.notice.handle) ||
+      ((value.notice.kind === generationEvent.detached ||
+        value.notice.kind === generationEvent.withdrawn) &&
+        value.notice.view === null))
   );
 }
 

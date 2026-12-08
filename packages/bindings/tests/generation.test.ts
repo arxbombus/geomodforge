@@ -13,7 +13,7 @@ test("emits identical pack and report bytes from independent miniature copies", 
       if (result.kind !== "ok") throw new Error(JSON.stringify(result));
       const key = JSON.stringify({
         build: inputs.build,
-        generatorRevision: "3",
+        generatorRevision: "4",
         bindingSchemaVersion: 1,
       });
       const expectedHelpers = JSON.stringify(

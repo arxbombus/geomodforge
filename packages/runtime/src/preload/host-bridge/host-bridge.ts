@@ -31,6 +31,8 @@ export function hostBridge(ipc: ipcPort): bridgeApi {
     withdraw: (handle) => invoke("withdraw", handle),
     pair: (handle) => invoke("pair", handle),
     detach: (handle) => invoke("detach", handle),
+    claim: (...args) => invoke("claim", ...args),
+    retry: (...args) => invoke("retry", ...args),
     mount: (...args) => invoke("mount", ...args),
     async subscribe(handle: string, receive: (notice: generationNotice) => void) {
       if (typeof receive !== "function") throw new Error("Invalid runtime listener");

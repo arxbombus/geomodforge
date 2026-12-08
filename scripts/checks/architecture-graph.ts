@@ -38,6 +38,14 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
 function directRules(edge: edge, manifests: ReadonlyMap<string, manifest>): string[] {
   const { source, target } = edge;
   if (!target) return hostAllowed(edge, manifests) ? [] : ["host"];
+  if (target.package === "runtime" && target.group === "build/linkage") {
+    return edge.path === "scripts/build-runtime.ts" ||
+      source.group === "build/linkage" ||
+      (edge.path === "packages/runtime/tests/page-generation.test.ts" &&
+        edge.targetPath === "packages/runtime/build/linkage/linkage.ts")
+      ? []
+      : ["foreign-private"];
+  }
   if (edge.targetPath === "scripts/test-support/platform-gates.ts" && source.kind === "test") {
     return [];
   }

@@ -39,7 +39,9 @@ export function devPairing(
           !Number.isSafeInteger(snapshot.revision) ||
           snapshot.revision <= revision ||
           !snapshot.roles.has("renderer-entry") ||
-          [...snapshot.roles.keys()].some((role) => !admitted.roles.has(role))
+          [...snapshot.roles.keys()].some(
+            (role) => role !== "renderer-entry" && role !== "renderer-style",
+          )
         )
           return;
         const roles = new Map<Parameters<roleBytes["get"]>[0], Uint8Array>();

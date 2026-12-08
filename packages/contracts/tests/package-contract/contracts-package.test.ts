@@ -295,6 +295,8 @@ test("AC2: authoring and admission share the built version matcher", async () =>
       "macBuild",
       "macHeader",
       "matchVersionRange",
+      "readRecord",
+      "rendererLinkage",
       "reservedDescriptorKey",
       "reservedDescriptorPath",
       "runtimeRealms",

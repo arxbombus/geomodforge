@@ -1,6 +1,21 @@
+export const rendererLinkage = {
+  specifiers: { solid: "solid-js", web: "@solidjs/web" },
+  resolveImport(
+    imports: readonly { specifier: string; name: string; hostKey: string }[],
+    specifier: string,
+    name: string,
+  ): string {
+    const match = imports.find((entry) => entry.specifier === specifier && entry.name === name);
+    if (!match) throw new Error(`Unsupported import: ${specifier}:${name}`);
+    return match.hostKey;
+  },
+  broker: "__geomodforgeRegisterV1",
+  roles: { script: "geomodforge/ui.js", optionalStyle: "geomodforge/styles.css" },
+} as const;
+
 const rendererRoles = [
-  { role: "renderer-entry", path: "geomodforge/ui.js" },
-  { role: "renderer-style", path: "geomodforge/styles.css" },
+  { role: "renderer-entry", path: rendererLinkage.roles.script },
+  { role: "renderer-style", path: rendererLinkage.roles.optionalStyle },
 ] as const;
 
 export type rendererRole = (typeof rendererRoles)[number];

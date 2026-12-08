@@ -3,7 +3,7 @@ import { devPairing, type openFeed } from "../src/main/resource-host/dev-pairing
 import { resourceHost } from "../src/main/resource-host/resource-host.js";
 import { bindWindow } from "../src/main/resource-host/window.js";
 import { generationMount } from "../src/renderer/mount/generation.js";
-import { channel } from "../src/shared/generation-wire.js";
+import { channel, generationEvent, mountResult } from "../src/shared/generation-wire.js";
 import type { launchRow } from "../src/shared/launch-record.js";
 
 test("a still-live URL authorizes only the issuing document and retires on withdrawal", async () => {
@@ -23,6 +23,7 @@ test("a still-live URL authorizes only the issuing document and retires on withd
       baseline: "baseline",
       roles: new Map([["renderer-entry", Uint8Array.of(42)]]),
       unavailable: [],
+      treasury: "not-declared",
     },
   };
   const persist = vi.fn();
@@ -53,7 +54,7 @@ test("detach during candidate load discards it and preserves the applied mount",
   const pending = Promise.withResolvers<{ mount(): () => void; discard(): void }>();
   const acknowledge = vi.fn(async () => true);
   const mount = generationMount(
-    { mount: acknowledge },
+    { claim: vi.fn(async () => true), mount: acknowledge, retry: async () => null },
     () => true,
     "row",
     ({ revision }) =>
@@ -61,9 +62,16 @@ test("detach during candidate load discards it and preserves the applied mount",
         ? Promise.resolve({ mount: () => applied, discard: vi.fn() })
         : pending.promise,
   );
-  const first = { handle: "row", revision: 0, pairing: null, script: "a", unavailable: [] };
+  const first = {
+    handle: "row",
+    revision: 0,
+    pairing: null,
+    script: "a",
+    unavailable: [],
+    treasury: "not-declared" as const,
+  };
   await expect(mount.apply(first)).resolves.toBe(true);
-  const replace = mount.apply({ ...first, revision: 1, pairing: "pair" });
+  const replace = mount.apply({ ...first, revision: 1, pairing: "pair", script: "b" });
   mount.detach();
   pending.resolve({ mount: () => vi.fn(), discard: candidate });
   await expect(replace).resolves.toBe(false);
@@ -72,12 +80,12 @@ test("detach during candidate load discards it and preserves the applied mount",
   expect(acknowledge).toHaveBeenCalledTimes(1);
 });
 
-test("a throwing replacement mount acknowledges failure and preserves the applied mount", async () => {
+test("a throwing replacement mount acknowledges failure and retires the applied mount", async () => {
   const applied = vi.fn();
   const discard = vi.fn();
   const acknowledge = vi.fn(async () => true);
   const mount = generationMount(
-    { mount: acknowledge },
+    { claim: vi.fn(async () => true), mount: acknowledge, retry: async () => null },
     () => true,
     "row",
     async ({ revision }) =>
@@ -90,12 +98,21 @@ test("a throwing replacement mount acknowledges failure and preserves the applie
             discard,
           },
   );
-  const first = { handle: "row", revision: 0, pairing: null, script: "a", unavailable: [] };
+  const first = {
+    handle: "row",
+    revision: 0,
+    pairing: null,
+    script: "a",
+    unavailable: [],
+    treasury: "not-declared" as const,
+  };
   await expect(mount.apply(first)).resolves.toBe(true);
-  await expect(mount.apply({ ...first, revision: 1, pairing: "pair" })).resolves.toBe(false);
-  expect(acknowledge).toHaveBeenLastCalledWith("row", "pair", 1, "a", false);
+  await expect(mount.apply({ ...first, revision: 1, pairing: "pair", script: "b" })).resolves.toBe(
+    false,
+  );
+  expect(acknowledge).toHaveBeenLastCalledWith("row", "pair", 1, "b", "mount-failed");
   expect(discard).toHaveBeenCalledTimes(1);
-  expect(applied).not.toHaveBeenCalled();
+  expect(applied).toHaveBeenCalledOnce();
   mount.close();
   expect(applied).toHaveBeenCalledTimes(1);
 });
@@ -117,6 +134,7 @@ test("pairing publishes only the invited scope and retires its feed and URLs", a
       baseline: "baseline",
       roles: new Map([["renderer-entry", Uint8Array.of(1)]]),
       unavailable: [],
+      treasury: "not-declared",
     },
   };
   const close = vi.fn();
@@ -156,30 +174,73 @@ test("pairing publishes only the invited scope and retires its feed and URLs", a
   if (!view || typeof view !== "object" || !("script" in view)) throw new Error("Expected view");
   expect(view).toMatchObject({ revision: 1, pairing: invitation.id });
   expect(view).not.toHaveProperty("style");
-  await expect(
-    host.invoke(document, "mount", ["row", invitation.id, 0, view.script, true]),
-  ).resolves.toBe(false);
-  await expect(
-    host.invoke(document, "mount", ["row", invitation.id, 1, view.script, true]),
-  ).resolves.toBe(true);
-  await publish(async () => ({
-    ...snapshot,
-    revision: 2,
-    roles: new Map([
-      ["renderer-entry", Uint8Array.of(3)],
-      ["renderer-style", Uint8Array.of(4)],
-    ]),
-  }));
+  const claim = ["row", invitation.id, 1, view.script];
+  await expect(host.invoke(document, "mount", [...claim, "applied"])).resolves.toBe(false);
+  await expect(host.invoke(document, "claim", claim)).resolves.toBe(true);
+  for (const revision of [2, 3]) {
+    await publish(async () => ({
+      ...snapshot,
+      revision,
+      roles: new Map([
+        ["renderer-entry", Uint8Array.of(revision)],
+        ["renderer-style", Uint8Array.of(4)],
+      ]),
+    }));
+  }
   expect(send).toHaveBeenCalledTimes(1);
   await expect(host.invoke(document, "view", ["row"])).resolves.toEqual(view);
+  await expect(
+    host.invoke(document, "mount", ["row", invitation.id, 0, view.script, "applied"]),
+  ).resolves.toBe(false);
+  await expect(host.invoke(document, "mount", [...claim, "applied"])).resolves.toBe(true);
+  expect(send).toHaveBeenCalledTimes(2);
+  const replacementView = await host.invoke(document, "view", ["row"]);
+  if (!replacementView || typeof replacementView !== "object" || !("script" in replacementView))
+    throw new Error("Expected candidate");
+  expect(replacementView).toMatchObject({ revision: 3, style: expect.any(String) });
+  await expect(
+    host.invoke(document, "claim", ["row", invitation.id, 3, replacementView.script]),
+  ).resolves.toBe(true);
   const pending = Promise.withResolvers<typeof snapshot>();
   const late = publish(() => pending.promise);
   await expect(host.invoke(document, "detach", ["row"])).resolves.toBe(true);
-  pending.resolve({ ...snapshot, revision: 2 });
+  pending.resolve({ ...snapshot, revision: 4 });
   await late;
-  expect(close).toHaveBeenCalledTimes(1);
-  expect(send.mock.calls).toHaveLength(2);
+  expect(close).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(host.serve({ method: "GET", url: view.script })?.bytes).toEqual(Uint8Array.of(2));
+  expect(host.serve({ method: "GET", url: replacementView.script })?.bytes).toEqual(
+    Uint8Array.of(3),
+  );
+  await expect(
+    host.invoke(document, "mount", [
+      "row",
+      invitation.id,
+      2,
+      replacementView.script,
+      mountResult.applied,
+    ]),
+  ).resolves.toBe(false);
+  expect(send).toHaveBeenCalledTimes(2);
+  await expect(
+    host.invoke(document, "mount", [
+      "row",
+      invitation.id,
+      3,
+      replacementView.script,
+      mountResult.applied,
+    ]),
+  ).resolves.toBe(true);
+  expect(send).toHaveBeenLastCalledWith(subscription, {
+    handle: "row",
+    kind: generationEvent.detached,
+    view: null,
+  });
+  expect(send).toHaveBeenCalledTimes(3);
   expect(host.serve({ method: "GET", url: view.script })).toBeUndefined();
+  expect(host.serve({ method: "GET", url: replacementView.script })?.bytes).toEqual(
+    Uint8Array.of(3),
+  );
 
   await expect(host.invoke(document, "pair", ["row"])).resolves.toBe(true);
   const [replacement, publishReplacement] = openFeed.mock.calls[1] ?? [];
@@ -196,20 +257,24 @@ test("pairing publishes only the invited scope and retires its feed and URLs", a
   const opened = await host.invoke(document, "view", ["row"]);
   if (!opened || typeof opened !== "object" || !("script" in opened))
     throw new Error("Expected reopened view");
-  await expect(host.invoke(document, "mount", ["row", null, 0, opened.script, true])).resolves.toBe(
-    true,
-  );
+  await expect(host.invoke(document, "claim", ["row", null, 0, opened.script])).resolves.toBe(true);
+  await expect(
+    host.invoke(document, "mount", ["row", null, 0, opened.script, "applied"]),
+  ).resolves.toBe(true);
   // Closing the last subscription releases the applied delivery.
   await host.invoke(document, "unsubscribe", [reopenedSubscription]);
   await host.invoke(document, "subscribe", ["row"]);
   const reopened = await host.invoke(document, "view", ["row"]);
   if (!reopened || typeof reopened !== "object" || !("script" in reopened))
     throw new Error("Expected reopened view");
-  await expect(host.invoke(document, "mount", ["row", null, 0, opened.script, true])).resolves.toBe(
-    false,
+  await expect(
+    host.invoke(document, "mount", ["row", null, 0, opened.script, "applied"]),
+  ).resolves.toBe(false);
+  await expect(host.invoke(document, "claim", ["row", null, 0, reopened.script])).resolves.toBe(
+    true,
   );
   await expect(
-    host.invoke(document, "mount", ["row", null, 0, reopened.script, true]),
+    host.invoke(document, "mount", ["row", null, 0, reopened.script, "applied"]),
   ).resolves.toBe(true);
 });
 
@@ -224,6 +289,7 @@ test("a paired snapshot can omit CSS from its admitted role inventory", async ()
     {
       ...invitation,
       unavailable: [],
+      treasury: "not-declared",
       roles: new Map([
         ["renderer-entry", entry],
         ["renderer-style", Uint8Array.of(2)],
@@ -258,6 +324,7 @@ test("a cancelled native navigation preserves the document and real frame loss r
           scope,
           baseline: "baseline",
           unavailable: [],
+          treasury: "not-declared",
           roles: new Map([["renderer-entry", Uint8Array.of(1)]]),
         },
       },

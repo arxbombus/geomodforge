@@ -22,6 +22,17 @@ function witness(path: string, targetPath: string, flags: Partial<edge> = {}): e
   };
 }
 
+test("runtime linkage is private to the build script and page generation fixture", () => {
+  const linkage = "packages/runtime/build/linkage/linkage.ts";
+  expect(evaluateGraph([witness("scripts/build-runtime.ts", linkage)], new Map())).toEqual([]);
+  expect(
+    evaluateGraph([witness("packages/runtime/tests/page-generation.test.ts", linkage)], new Map()),
+  ).toEqual([]);
+  expect(
+    evaluateGraph([witness("packages/runtime/src/main/entry.ts", linkage)], new Map()),
+  ).toMatchObject([{ rule: "foreign-private" }]);
+});
+
 test("AC3: legal groups and canonical public roots", () => {
   expect(
     evaluateGraph(

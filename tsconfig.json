@@ -1,9 +1,11 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "types": ["node"],
+    "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
   "include": ["*.config.ts", "scripts/**/*.ts", "packages/adapter/src/**/*.ts"],

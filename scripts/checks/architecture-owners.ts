@@ -18,7 +18,15 @@ export type owner = {
 };
 
 const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> = {
-  "contracts/index": ["composition", "diagnostics", "build", "mod", "version", "session"],
+  "contracts/index": [
+    "composition",
+    "diagnostics",
+    "build",
+    "mod",
+    "version",
+    "session",
+    "read-record",
+  ],
   "contracts/diagnostics": ["model"],
   "contracts/build": ["model", "diagnostics"],
   "contracts/mod": ["model", "diagnostics", "read-record"],
@@ -53,12 +61,15 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
     "renderer/contributions",
     "renderer/session",
     "renderer/mount",
+    "renderer/generation-loader",
   ],
   "runtime/renderer/contributions": ["effect", "shared"],
   "runtime/renderer/session": ["policy", "shared"],
+  "runtime/renderer/generation-loader": ["effect", "shared"],
   "runtime/renderer/mount": ["policy", "shared"],
-  "runtime/worker/entry": ["composition", "shared", "worker/campaign"],
+  "runtime/worker/entry": ["composition", "shared", "worker/campaign", "worker/treasury"],
   "runtime/worker/campaign": ["policy", "shared"],
+  "runtime/worker/treasury": ["policy", "shared"],
   "installer/index": ["composition", "platform", "target", "staging"],
   "installer/platform": ["effect"],
   "installer/target": ["policy"],
@@ -159,6 +170,15 @@ const singletonGroups = new Set([
 ]);
 
 export function identifyOwner(path: string): owner | undefined {
+  if (path.startsWith("packages/runtime/build/linkage/"))
+    return {
+      package: "runtime",
+      group: "build/linkage",
+      kind: "source",
+      layer: "composition",
+      targets: [],
+      node: true,
+    };
   const [, pkg = "repository", location, relative = ""] =
     /^packages\/([^/]+)\/(src|tests)\/(.+)$/.exec(path) ?? [];
   const metadata = /^(?:packages\/([^/]+)\/)?package\.json$/.exec(path);
@@ -178,7 +198,15 @@ export function identifyOwner(path: string): owner | undefined {
       layer: "composition",
       targets: [],
       node: true,
-      external: testExternal,
+      external:
+        pkg === "runtime" && relative === "page-generation.test.ts"
+          ? [
+              ...testExternal,
+              { ...rootDevelopment, spellings: ["@solidjs/vite-plugin", "jsdom", "vite"] },
+            ]
+          : pkg === "runtime" && relative === "package-contract/realm-outputs.test.ts"
+            ? [...testExternal, { ...rootDevelopment, spellings: ["jsdom"] }]
+            : testExternal,
     };
   const example = /^(examples\/[^/]+)\/(.+)$/.exec(path);
   if (example?.[1]) {
@@ -272,6 +300,9 @@ export function identifyOwner(path: string): owner | undefined {
       : {}),
     ...(pkg === "runtime" && group === "renderer/mount"
       ? { external: [{ ...ownProduction, spellings: ["@solidjs/web"] }] }
+      : {}),
+    ...(pkg === "runtime" && group === "renderer/generation-loader"
+      ? { external: [{ ...ownProduction, spellings: ["@solidjs/web", "solid-js"] }] }
       : {}),
     ...(packageExternal[pkg] ? { external: packageExternal[pkg] } : {}),
     ...(pkg === "repository" ? checkerAccess[group] : undefined),
