@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import {
   AsarMemberError,
+  asarAlgorithm,
+  asarMember,
   decode,
   readAsar as readArchive,
   readCheckedPacked,
@@ -15,7 +17,7 @@ export function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export { AsarMemberError, decode, readRange };
+export { AsarMemberError, asarAlgorithm, asarMember, decode, readRange };
 
 function checkHeaderPin(expected: string, observed: string) {
   checkValue(expected, observed, "ASAR header hash");
@@ -33,7 +35,7 @@ export async function readAsar(file: FileHandle, size: number, headerPin?: strin
     ...archive,
     checkWorker(size: number) {
       const worker = archive.entryAt(workerEntryPath);
-      if (worker.unpacked !== true || worker.size !== size) {
+      if (worker[asarMember.unpacked] !== true || worker[asarMember.size] !== size) {
         throw new Error(`invalid unpacked ASAR entry ${workerEntryPath}`);
       }
     },

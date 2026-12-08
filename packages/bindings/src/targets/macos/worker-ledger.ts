@@ -1,0 +1,61 @@
+import { bindingSlot, type workerLedgerMapping } from "@geomodforge/contracts";
+
+export const macWorkerLedger = {
+  slots: {
+    currentPlayer: bindingSlot.workerPlayer,
+    sovereignAccounts: bindingSlot.workerSovereign,
+    lookupAccount: bindingSlot.workerAccount,
+    revenueAccount: bindingSlot.workerBudgetAccount,
+    cashBalance: bindingSlot.workerCash,
+    fundingBalance: bindingSlot.workerFunding,
+    toUnits: bindingSlot.workerGrid,
+    fromUnits: bindingSlot.workerFromUnits,
+    withinBounds: bindingSlot.workerBounds,
+    postCredit: bindingSlot.workerCredit,
+  },
+  fields: {
+    player: { key: "key" },
+    sovereign: {
+      id: "id",
+      cashAccountId: "cashAccountId",
+      fundingNeedLiabilityAccountId: "fundingNeedLiabilityAccountId",
+    },
+    account: {
+      id: "id",
+      closed: "closed",
+      normal: "normal",
+      ownerType: "ownerType",
+      ownerId: "ownerId",
+      countryKey: "countryKey",
+      currencyCode: "currencyCode",
+      kind: "kind",
+      balanceBn: "balanceBn",
+    },
+    simulation: {
+      finance: "finance",
+      sequence: "sequence",
+      campaignIntegrity: "campaignIntegrity",
+      usedCheatIds: "usedCheatIds",
+    },
+    posting: { kind: "kind", purposeId: "purposeId", refs: "refs" },
+    receipt: { ok: "ok", amountBn: "amountBn", transaction: "transaction" },
+    transaction: { id: "id", sequence: "sequence", kind: "kind", refs: "refs", entries: "entries" },
+    refs: {
+      countryKey: "countryKey",
+      purposeId: "purposeId",
+      modId: "modId",
+      requestId: "requestId",
+    },
+    entry: { accountId: "accountId", debitBn: "debitBn", creditBn: "creditBn" },
+  },
+  values: {
+    cash: "treasury_cash",
+    revenue: "treasury_revenue",
+    funding: "treasury_funding_need",
+    debit: "debit",
+    credit: "credit",
+    owner: "treasury",
+    budgetKind: "revenue",
+    membershipPrefix: "mod:",
+  },
+} as const satisfies workerLedgerMapping;

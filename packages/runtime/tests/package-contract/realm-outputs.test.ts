@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { bootstrapSelectors, treasurySelectors } from "@geomodforge/bindings";
+import { bootstrapSelectors, macWorkerLedger, treasurySelectors } from "@geomodforge/bindings";
 import {
   type bindingGroup,
   type bindingSlot,
@@ -30,6 +30,21 @@ test("emits the canonical guarded recipe and all browser-production namespace ex
     broker: "__geomodforgeRegisterV1",
     roles: { script: "geomodforge/ui.js", optionalStyle: "geomodforge/styles.css" },
   });
+  const sdk = JSON.parse(
+    await readFile(new URL("../../../sdk/package.json", import.meta.url), "utf8"),
+  );
+  const installedVersion = async (specifier: string, root: URL) => {
+    const manifest = new URL(`node_modules/${specifier}/package.json`, root);
+    return JSON.parse(await readFile(manifest, "utf8")).version;
+  };
+  const projectRoot = new URL("../../../../", import.meta.url);
+  const runtimeRoot = new URL("../../", import.meta.url);
+  expect(linkage.pins.plugin).toBe(await installedVersion("@solidjs/vite-plugin", projectRoot));
+  expect(linkage.pins.compiler).toBe(await installedVersion("@solidjs/compiler", projectRoot));
+  for (const [key, specifier] of Object.entries(rendererLinkage.specifiers)) {
+    expect(linkage.pins[key]).toBe(sdk.dependencies[specifier]);
+    expect(linkage.pins[key]).toBe(await installedVersion(specifier, runtimeRoot));
+  }
   const packages = Object.values(rendererLinkage.specifiers);
   const enumeration = spawnSync(
     process.execPath,
@@ -107,7 +122,7 @@ test.each(realms)("loads the %s classic entry in isolation", async (realm) => {
   const entry = runInNewContext(`${output.code}\n__geomodforge_${realm}`);
   expect(entry.label).toEqual({
     realm,
-    key: { build: macBuild, generatorRevision: "4", bindingSchemaVersion: 1 },
+    key: { build: macBuild, generatorRevision: "5", bindingSchemaVersion: 1 },
   });
   expect(entry.label).toEqual(output.label);
   expect(Object.keys(output.snippets)).toEqual([]);
@@ -309,12 +324,165 @@ function group(selectors: typeof bootstrapSelectors): bindingGroup {
   return { hooks, symbolSlots, unpackedEvidence: [] };
 }
 
+function exerciseWorkerLedger(worker: output) {
+  const player = { key: "player" };
+  const sim = { finance: { sequence: 17 }, campaignIntegrity: { usedCheatIds: ["mod:utility"] } };
+  const record = { id: "utility", version: "1.0.0", phase: "command" };
+  const state = { id: "state", cashAccountId: "cash", fundingNeedLiabilityAccountId: "funding" };
+  const common = {
+    ownerType: "treasury",
+    ownerId: state.id,
+    countryKey: player.key,
+    currencyCode: "USD",
+    closed: false,
+  };
+  const cash = { ...common, id: "cash", normal: "debit", kind: "treasury_cash", balanceBn: 1 };
+  const revenue = {
+    ...common,
+    id: "revenue",
+    normal: "credit",
+    kind: "treasury_revenue",
+    balanceBn: 3,
+  };
+  const funding = {
+    ...common,
+    id: "funding",
+    normal: "credit",
+    kind: "treasury_funding_need",
+    balanceBn: 0,
+  };
+  const connectionId = "640ddd78-68df-4f1b-bf91-324816808d74";
+  const data = {
+    "@geomodforge/launch-grant": JSON.stringify({
+      modId: record.id,
+      modVersion: record.version,
+      capability: "treasury",
+      connectionId,
+    }),
+  };
+  const host = { sim, sessionId: 22, sessionEpoch: 1 };
+  const input = [connectionId, "22", 1, "request"];
+  let behavior = "normal";
+  function checkHandle(nativeSim: unknown, nativePlayer: unknown) {
+    expect(nativeSim).toBe(sim);
+    expect(nativePlayer).toBe(player);
+  }
+  const afterCash = vi.fn((nativeSim, nativePlayer) => {
+    checkHandle(nativeSim, nativePlayer);
+    return cash.balanceBn;
+  });
+  const afterRevenue = vi.fn((nativeSim, nativePlayer, kind, purpose) => {
+    checkHandle(nativeSim, nativePlayer);
+    expect([kind, purpose]).toEqual(["revenue", "geomodforge"]);
+    if (behavior === "membership-loss") sim.campaignIntegrity.usedCheatIds.length = 0;
+    return revenue;
+  });
+  const post = vi.fn((nativeSim, nativePlayer, amountBn, { kind, purposeId, refs }) => {
+    checkHandle(nativeSim, nativePlayer);
+    expect({ kind, purposeId, refs }).toEqual({
+      kind: "geomodforge_treasury_credit",
+      purposeId: "geomodforge",
+      refs: { modId: record.id, requestId: "request" },
+    });
+    if (behavior === "throw") throw new Error("native post interrupted");
+    cash.balanceBn += amountBn;
+    revenue.balanceBn += amountBn;
+    return {
+      ok: true,
+      amountBn,
+      transaction: {
+        id: "tx",
+        sequence: ++sim.finance.sequence,
+        kind,
+        refs: {
+          ...refs,
+          countryKey: player.key,
+          purposeId: behavior === "wrong-refs" ? "other" : purposeId,
+        },
+        entries: [
+          { accountId: "cash", debitBn: amountBn },
+          { accountId: "revenue", creditBn: amountBn },
+          { accountId: "deposit-liability", debitBn: amountBn },
+          { accountId: "reserve", creditBn: amountBn },
+        ],
+      },
+    };
+  });
+  const dispatch = runInNewContext(
+    `var ${worker.snippets["worker-entry"]}unused;
+    __geomodforge_workerBoot.boot(host,()=>{});
+    __geomodforge_workerBoot.enroll(host.sim, record, { modId: record.id, version: record.version, data });
+    const facet = __geomodforge_workerBoot.treasuryApi(host.sim, record).geomodforgeTreasury;
+    ((operation,args)=>{
+      const e = host.sim;
+      const o = "geomodforge_treasury_" + operation;
+      const n = { rules: operation === "credit", fn: facet[operation] };
+      const A = Object.assign(record,{sandbox:{call:(fn,params)=>fn(...params)}});
+      const t = { args };
+      const i = args;
+      ${worker.snippets["worker-command"]}
+      return ${worker.snippets["worker-command-invoke"]};
+    })`,
+    {
+      host,
+      record,
+      data,
+      V: (nativeSim: unknown) => {
+        expect(nativeSim).toBe(sim);
+        return player;
+      },
+      Id: (nativeSim: unknown, nativePlayer: unknown) => {
+        checkHandle(nativeSim, nativePlayer);
+        return state;
+      },
+      b3: (nativeSim: unknown, nativePlayer: unknown, id: string) => {
+        checkHandle(nativeSim, nativePlayer);
+        return id === "cash" ? cash : id === "funding" ? funding : null;
+      },
+      v9: afterRevenue,
+      La: afterCash,
+      LA: (nativeSim: unknown, nativePlayer: unknown) => {
+        checkHandle(nativeSim, nativePlayer);
+        return funding.balanceBn;
+      },
+      Ee: (amount: number) => Math.round(amount * 1e8),
+      Ze: (units: number) => units / 1e8,
+      Yi: (amount: number) => Number.isFinite(amount) && amount >= 0,
+      v3: post,
+    },
+  );
+
+  expect(dispatch("read", input).outcome).toEqual({ kind: "ok", value: { balanceBn: 1 } });
+  expect(post).not.toHaveBeenCalled();
+  for (const [variant, expected, posts, reads] of [
+    ["normal", { kind: "ok", value: { beforeBn: 1, afterBn: 2 } }, 1, 2],
+    ["membership-loss", { kind: "issue", reason: "credit-rejected" }, 0, 1],
+    ["wrong-refs", { kind: "issue", reason: "outcome-unknown" }, 1, 2],
+    ["throw", { kind: "issue", reason: "outcome-unknown" }, 1, 1],
+  ] as const) {
+    behavior = variant;
+    cash.balanceBn = 1;
+    revenue.balanceBn = 3;
+    sim.finance.sequence = 17;
+    sim.campaignIntegrity.usedCheatIds = ["mod:utility"];
+    post.mockClear();
+    afterCash.mockClear();
+    afterRevenue.mockClear();
+    const result = dispatch("credit", [...input, 1]);
+    const reply = result.data?.json ? JSON.parse(result.data.json) : result;
+    expect(reply.outcome).toEqual(expected);
+    expect(post).toHaveBeenCalledTimes(posts);
+    expect(afterCash).toHaveBeenCalledTimes(reads);
+    expect(afterRevenue).toHaveBeenCalledTimes(reads);
+  }
+}
+
 test("bound builds preserve startup, manager folder identity and worker construction", async () => {
   const scratch = await mkdtemp(join(tmpdir(), "geomodforge-runtime-"));
   try {
     const packPath = join(scratch, "pack.json");
     const reportPath = join(scratch, "report.json");
-    const key = { build: macBuild, generatorRevision: "4", bindingSchemaVersion: 1 };
+    const key = { build: macBuild, generatorRevision: "5", bindingSchemaVersion: 1 };
     const available = { kind: "available" };
     const unavailable = { kind: "unavailable", diagnostic: { code: "binding/anchor-missing" } };
     async function build(pack: unknown, report: unknown) {
@@ -339,7 +507,9 @@ test("bound builds preserve startup, manager folder identity and worker construc
       const pack = {
         key,
         boot,
-        capabilities: complete ? { treasury: group(treasurySelectors) } : {},
+        capabilities: complete
+          ? { treasury: { ...group(treasurySelectors), workerLedger: macWorkerLedger } }
+          : {},
       };
       const report = {
         key,
@@ -369,8 +539,8 @@ test("bound builds preserve startup, manager folder identity and worker construc
         { scheme: "geomod" },
       ]);
       expect(main.code).not.toMatch(/\.protocol\.(?:handle|unhandle)\(\s*["']geomod["']/);
-      expect(main.code).toMatch(/\.protocol\.handle\(\s*["']geomodforge["']/);
-      expect(main.code).toMatch(/\.protocol\.unhandle\(\s*["']geomodforge["']/);
+      expect(main.code).toMatch(/\.protocol\.handle\(rendererProtocol\.scheme,/);
+      expect(main.code).toMatch(/\.protocol\.unhandle\(rendererProtocol\.scheme\)/);
 
       expect(renderer.snippets["script-csp"]).toBe("script-src 'self' geomodforge://ui");
       expect(renderer.snippets["style-csp"]).toBe("style-src 'self' geomodforge://ui");
@@ -474,6 +644,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
       );
       expect(native).toBeDefined();
       expect(trace).toEqual(["self", "host"]);
+      if (complete) exerciseWorkerLedger(worker);
       expect(Boolean(publish)).toBe(complete);
       expect(worker.snippets["worker-enrollment"]).toBeUndefined();
       const scannerRead = main.snippets["main-scanner-read"];
@@ -718,6 +889,21 @@ test("bound builds preserve startup, manager folder identity and worker construc
     expect((await build(pack, { ...report, capabilities: { treasury: available } })).status).toBe(
       1,
     );
+    const mismatchedLedger = structuredClone(macWorkerLedger);
+    const changedLedger = {
+      ...mismatchedLedger,
+      fields: { ...mismatchedLedger.fields, player: { key: "other" } },
+    };
+    const wrongLedger = await build(
+      {
+        key,
+        boot,
+        capabilities: { treasury: { ...group(treasurySelectors), workerLedger: changedLedger } },
+      },
+      { ...report, capabilities: { treasury: available } },
+    );
+    expect(wrongLedger.status).toBe(1);
+    expect(wrongLedger.stderr).toContain("complete pinned groups");
     const wrongOperation = boot.hooks.map((hook) =>
       hook.id === "main-mod-snapshot" ? { ...hook, operation: "insert", side: "before" } : hook,
     );

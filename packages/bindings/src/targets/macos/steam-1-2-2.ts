@@ -1,21 +1,15 @@
-import { macBuild, macHeader } from "@geomodforge/contracts";
+import { macBuild, macHeader, macMember } from "@geomodforge/contracts";
 import { bootstrapSelectors } from "./bootstrap-selectors.js";
 import { treasurySelectors } from "./treasury-selectors.js";
-import { workerBundlePath } from "./worker-paths.js";
+import { macWorkerLedger } from "./worker-ledger.js";
 
-export const macRolePaths = {
-  asar: "Contents/Resources/app.asar",
-  worker: workerBundlePath,
-  executable: "Contents/MacOS/Geoplanetical",
-  plist: "Contents/Info.plist",
-  seal: "Contents/_CodeSignature/CodeResources",
-} as const;
+export { macRolePaths } from "@geomodforge/contracts";
 
 export const helperMembers = [
-  "electron/simulation-mod-scripts.js",
-  "electron/simulation-node-worker.js",
-  "electron/simulation-process-manager.js",
-  "electron/simulation-process.js",
+  macMember.modScripts,
+  macMember.nodeWorker,
+  macMember.processManager,
+  macMember.process,
 ] as const;
 
 export const macTarget = {
@@ -23,4 +17,5 @@ export const macTarget = {
   header: macHeader,
   boot: bootstrapSelectors,
   treasury: treasurySelectors,
+  workerLedger: macWorkerLedger,
 };

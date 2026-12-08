@@ -1,3 +1,4 @@
+import { treasuryCommand } from "@geomodforge/contracts";
 import { expect, test, vi } from "vitest";
 import { campaignSession } from "../src/renderer/session/campaign.js";
 import { nativeCampaign } from "../src/renderer/session/native.js";
@@ -168,7 +169,6 @@ test.each(["operation", "request"] as const)(
 );
 
 test("treasury binds to the worker stamp and settles pending operations on transport loss", async () => {
-  vi.stubGlobal("runtimeTreasuryNames", { read: "read", credit: "credit" });
   try {
     const campaign = nativeCampaign();
     const token = campaign.mount("mod", 1, vi.fn());
@@ -201,13 +201,13 @@ test("treasury binds to the worker stamp and settles pending operations on trans
       unsubscribe: vi.fn(),
       queryView: vi.fn(),
       command: vi.fn((_, [payload]) => {
-        if (payload.name === "credit") return edge.promise;
+        if (payload.name === treasuryCommand.credit) return edge.promise;
         return Promise.resolve({
           ok: true,
           code: "mod.command",
           data: {
             modId: "mod",
-            name: "read",
+            name: treasuryCommand.read,
             json: JSON.stringify({
               owner: {
                 modId: "mod",
@@ -239,7 +239,7 @@ test("treasury binds to the worker stamp and settles pending operations on trans
       [
         {
           modId: "mod",
-          name: "credit",
+          name: treasuryCommand.credit,
           args: [session.client.status.connectionId, "7", 3, expect.any(String), 1],
         },
       ],
@@ -247,7 +247,11 @@ test("treasury binds to the worker stamp and settles pending operations on trans
     lose();
     await pending;
     expect(settled).toHaveBeenCalledExactlyOnceWith({ kind: "issue", reason: "outcome-unknown" });
-    edge.resolve({ ok: false, code: "mod.commandUnknown", data: { modId: "mod", name: "credit" } });
+    edge.resolve({
+      ok: false,
+      code: "mod.commandUnknown",
+      data: { modId: "mod", name: treasuryCommand.credit },
+    });
     await edge.promise;
     await expect(access.value.creditBn(1)).resolves.toEqual({
       kind: "issue",
@@ -294,7 +298,6 @@ test.each([
   },
   { code: treasuryCommandCode.completed, kind: "matched", read: undefined, credit: undefined },
 ])("projects a native $code response classified as $kind", async ({ code, kind, read, credit }) => {
-  vi.stubGlobal("runtimeTreasuryNames", { read: "read", credit: "credit" });
   try {
     const campaign = nativeCampaign();
     const token = campaign.mount("mod", 1, vi.fn());
@@ -320,11 +323,11 @@ test.each([
           requestId: args[3],
         };
         const request =
-          name === "read"
+          name === treasuryCommand.read
             ? { ...identity, operation: "read" as const }
             : { ...identity, operation: "credit" as const, amountBn: 1 };
         const outcome =
-          name === "read"
+          name === treasuryCommand.read
             ? { kind: "ok", value: { balanceBn: 1 } }
             : { kind: "ok", value: { beforeBn: 1, afterBn: 2 } };
         const response =

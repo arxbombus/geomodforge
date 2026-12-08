@@ -33,7 +33,12 @@ test("the compiled SDK package exports the manifest version", () => {
 });
 
 test("the compiled SDK exposes exactly the author values and preserves declaration identity", () => {
-  expect(Object.keys(sdk).sort()).toEqual(["defineMod", "definePage", "sdkVersion"]);
+  expect(Object.keys(sdk).sort()).toEqual([
+    "capabilityId",
+    "defineMod",
+    "definePage",
+    "sdkVersion",
+  ]);
   const mod = {
     id: "example.treasury",
     name: "Treasury",

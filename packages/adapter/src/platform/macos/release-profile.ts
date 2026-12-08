@@ -1,4 +1,4 @@
-import { macBuild, macHeader } from "@geomodforge/contracts";
+import { macBuild, macHeader, macRolePaths } from "@geomodforge/contracts";
 import { type releaseProfile, supportedRelease } from "../../release/release-profile.ts";
 
 const bundlePath = "Geoplanetical.app";
@@ -19,12 +19,12 @@ export const macRelease = {
     ...macBuild.pristine.executable,
   },
   asar: {
-    path: `${bundlePath}/Contents/Resources/app.asar`,
+    path: `${bundlePath}/${macRolePaths.asar}`,
     ...macBuild.pristine.asar,
     headerJsonSha256: macHeader,
   },
   looseWorker: {
-    path: `${bundlePath}/Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js`,
+    path: `${bundlePath}/${macRolePaths.worker}`,
     ...macBuild.pristine.worker,
   },
   bundle: {

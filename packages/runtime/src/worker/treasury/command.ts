@@ -1,11 +1,23 @@
 import type { campaignKey, treasuryReply } from "@geomodforge/contracts";
+import {
+  treasuryCommand,
+  treasuryFacet,
+  treasuryIssuedOptions,
+  treasuryOperation,
+  treasuryOutcome,
+  workerPreflightApi,
+} from "@geomodforge/contracts";
 import type { launchGrant } from "../../shared/launch-grant.js";
-import type { nativeWorkerRecord } from "../../shared/native-worker-record.js";
+import {
+  nativeWorkerField,
+  type nativeWorkerRecord,
+  workerPhase,
+} from "../../shared/native-worker-record.js";
 import { decodeTreasuryCommandArgs } from "../../shared/treasury-command-args.js";
-import { treasuryCommandCode, treasuryName } from "../../shared/treasury-names.js";
-import { creditCash, creditUnits, hasRulesMembership, type ledger, readCash } from "./accounts.js";
+import { treasuryCommandCode } from "../../shared/treasury-names.js";
+import { creditCash, creditUnits, type ledger, readCash } from "./accounts.js";
 
-type simulation = Parameters<typeof hasRulesMembership>[0];
+type simulation = Parameters<ledger["hasRulesMembership"]>[0];
 type operation = treasuryReply["operation"];
 type invocation = {
   native: ledger;
@@ -17,7 +29,11 @@ type invocation = {
 };
 
 function refusal(record: nativeWorkerRecord, name: string) {
-  return { ok: false, code: treasuryCommandCode.refused, data: { modId: record.id, name } };
+  return {
+    ok: false,
+    code: treasuryCommandCode.refused,
+    data: { modId: record[nativeWorkerField.id], name },
+  };
 }
 
 function reject(
@@ -25,18 +41,18 @@ function reject(
   name: string,
   key: campaignKey,
   requestId: string,
-  reason: "invalid-amount" | "credit-rejected",
+  reason: typeof treasuryOutcome.invalidAmount | typeof treasuryOutcome.creditRejected,
 ) {
   const reply: treasuryReply = {
-    owner: { modId: record.id, campaign: key },
-    operation: "credit",
+    owner: { modId: record[nativeWorkerField.id], campaign: key },
+    operation: treasuryOperation.credit,
     requestId,
-    outcome: { kind: "issue", reason },
+    outcome: { kind: treasuryOutcome.issue, reason },
   };
   return {
     ok: true,
     code: treasuryCommandCode.completed,
-    data: { modId: record.id, name, text: null, json: JSON.stringify(reply) },
+    data: { modId: record[nativeWorkerField.id], name, text: null, json: JSON.stringify(reply) },
   };
 }
 
@@ -55,10 +71,10 @@ export function treasuryCommands(
       native: ledger,
     ) {
       const operation =
-        name === treasuryName("read")
-          ? "read"
-          : name === treasuryName("credit")
-            ? "credit"
+        name === treasuryCommand.read
+          ? treasuryOperation.read
+          : name === treasuryCommand.credit
+            ? treasuryOperation.credit
             : undefined;
       if (!operation) return;
       const grant = grantFor(sim, record);
@@ -67,21 +83,38 @@ export function treasuryCommands(
         !grant ||
         !key ||
         grant.connectionId !== key.connectionId ||
-        rules !== (operation === "credit")
+        rules !== treasuryIssuedOptions[operation].rules
       )
-        return { reply: refusal(record, name) };
+        return { [workerPreflightApi.reply]: refusal(record, name) };
       const decoded = decodeTreasuryCommandArgs(args, operation, key);
-      if (!decoded) return { reply: refusal(record, name) };
+      if (!decoded) return { [workerPreflightApi.reply]: refusal(record, name) };
       const { requestId } = decoded;
       const call: invocation = { operation, key, requestId, args: decoded.args, native };
-      if (operation === "credit") {
+      if (operation === treasuryOperation.credit) {
         const amountUnits = creditUnits(native, decoded.amountBn);
-        if (!amountUnits) return { reply: reject(record, name, key, requestId, "invalid-amount") };
-        if (!hasRulesMembership(sim, record.id))
-          return { reply: reject(record, name, key, requestId, "credit-rejected") };
+        if (!amountUnits)
+          return {
+            [workerPreflightApi.reply]: reject(
+              record,
+              name,
+              key,
+              requestId,
+              treasuryOutcome.invalidAmount,
+            ),
+          };
+        if (!native.hasRulesMembership(sim, record[nativeWorkerField.id]))
+          return {
+            [workerPreflightApi.reply]: reject(
+              record,
+              name,
+              key,
+              requestId,
+              treasuryOutcome.creditRejected,
+            ),
+          };
         call.amountUnits = amountUnits;
       }
-      return { call };
+      return { [workerPreflightApi.call]: call };
     },
     invoke<T>(record: nativeWorkerRecord, call: invocation | undefined, run: () => T): T {
       if (!call) return run();
@@ -101,7 +134,7 @@ export function treasuryCommands(
         if (
           !call ||
           call.operation !== operation ||
-          record.phase !== "command" ||
+          record[nativeWorkerField.phase] !== workerPhase.command ||
           !key ||
           call.key.connectionId !== key.connectionId ||
           call.key.sessionId !== key.sessionId ||
@@ -112,21 +145,30 @@ export function treasuryCommands(
           !call.args.every((value, index) => args[index] === value)
         )
           throw new Error("Treasury invocation is outside the current command scope");
-        const envelope = { owner: { modId: record.id, campaign: key }, requestId: call.requestId };
-        if (operation === "read")
+        const envelope = {
+          owner: { modId: record[nativeWorkerField.id], campaign: key },
+          requestId: call.requestId,
+        };
+        if (operation === treasuryOperation.read)
           return { ...envelope, operation, outcome: readCash(call.native, sim) };
         if (call.amountUnits === undefined)
           throw new Error("Treasury credit has no preflight amount");
         return {
           ...envelope,
           operation,
-          outcome: creditCash(call.native, sim, call.amountUnits, record.id, call.requestId),
+          outcome: creditCash(
+            call.native,
+            sim,
+            call.amountUnits,
+            record[nativeWorkerField.id],
+            call.requestId,
+          ),
         };
       }
       return {
-        geomodforgeTreasury: Object.freeze({
-          read: (args: unknown) => execute("read", args),
-          credit: (args: unknown) => execute("credit", args),
+        [treasuryFacet]: Object.freeze({
+          [treasuryOperation.read]: (args: unknown) => execute(treasuryOperation.read, args),
+          [treasuryOperation.credit]: (args: unknown) => execute(treasuryOperation.credit, args),
         }),
       };
     },

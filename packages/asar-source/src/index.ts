@@ -1,6 +1,9 @@
 export {
   type AsarMember,
   AsarMemberError,
+  asarAlgorithm,
+  asarKind,
+  asarMember,
   decode,
   readAsar,
   readCheckedPacked,

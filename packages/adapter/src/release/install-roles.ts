@@ -1,21 +1,34 @@
+import { asarBasename, pristineRole } from "@geomodforge/contracts";
 import type { releaseProfile } from "./release-profile.ts";
 
-export type role = "executable" | "asar" | "worker" | "plist" | "seal";
+import { stagedWorkerName } from "./worker-entry.ts";
+
+export type role = pristineRole;
 
 export function installRoles(profile: releaseProfile, publishing = false): readonly role[] {
-  const macRoles: readonly role[] = ["worker", "asar", "plist", "seal", "executable"];
-  const windowsRoles: readonly role[] = ["worker", "asar", "executable"];
+  const macRoles: readonly role[] = [
+    pristineRole.worker,
+    pristineRole.asar,
+    pristineRole.plist,
+    pristineRole.seal,
+    pristineRole.executable,
+  ];
+  const windowsRoles: readonly role[] = [
+    pristineRole.worker,
+    pristineRole.asar,
+    pristineRole.executable,
+  ];
   const roles = profile.bundle ? macRoles : windowsRoles;
   return publishing ? roles : roles.toReversed();
 }
 
 export function rolePin(profile: releaseProfile, role: role) {
   switch (role) {
-    case "worker":
+    case pristineRole.worker:
       return profile.looseWorker;
-    case "plist":
+    case pristineRole.plist:
       return profile.bundle?.plist;
-    case "seal":
+    case pristineRole.seal:
       return profile.bundle?.seal;
     default:
       return profile[role];
@@ -24,17 +37,17 @@ export function rolePin(profile: releaseProfile, role: role) {
 
 export function artifactNames(profile: releaseProfile, role: role) {
   switch (role) {
-    case "executable":
+    case pristineRole.executable:
       return profile.bundle
         ? (["integrity-carrier", "backup-executable"] as const)
         : (["integrity-carrier.exe", "backup-executable.exe"] as const);
-    case "asar":
-      return ["app.asar", "backup-app.asar"] as const;
-    case "worker":
-      return ["simulation-worker.bundle.js", "backup-worker.js"] as const;
-    case "plist":
+    case pristineRole.asar:
+      return [asarBasename, "backup-app.asar"] as const;
+    case pristineRole.worker:
+      return [stagedWorkerName, "backup-worker.js"] as const;
+    case pristineRole.plist:
       return ["info.plist", "backup-info.plist"] as const;
-    case "seal":
+    case pristineRole.seal:
       return ["code-resources", "backup-code-resources"] as const;
   }
 }

@@ -1,6 +1,8 @@
+import type { rendererApi } from "@geomodforge/contracts";
+import { realmId, rendererBridgeKey } from "@geomodforge/contracts";
 import { labelFor } from "../shared/build-label.js";
 import { once } from "../shared/dispose.js";
-import { generationEvent, type hostBridge } from "../shared/generation-wire.js";
+import { generationEvent, type hostBridge, pageEvent } from "../shared/generation-wire.js";
 import { managerActions as actions } from "./contributions/manager-actions.js";
 import { managerPanel } from "./contributions/manager-panel.js";
 import { classicScript } from "./generation-loader/classic-script.js";
@@ -9,7 +11,7 @@ import { generationMount } from "./mount/generation.js";
 import { type importPage, loadPage } from "./mount/page-loader.js";
 import { nativeCampaign } from "./session/native.js";
 
-export const label = labelFor("renderer");
+export const label = labelFor(realmId.renderer);
 const campaign = nativeCampaign();
 type pageContext = ReturnType<typeof campaign.context>;
 export const { promote, own, retireOwner } = campaign;
@@ -18,12 +20,12 @@ let document: unknown;
 let importRoleModule: importPage;
 const mounts = new Set<() => void>();
 
-export function connect(window: Window & { geomodforge?: hostBridge }) {
+export function connect(window: Window & { [rendererBridgeKey]?: hostBridge }) {
   if (window.top !== window) return;
   importRoleModule = classicScript(window, hostImports);
-  bridge = window.geomodforge;
+  bridge = window[rendererBridgeKey];
   document = window.document;
-  window.addEventListener("pagehide", () => {
+  window.addEventListener(pageEvent.hide, () => {
     manager.close();
     document = undefined;
     bridge = undefined;
@@ -123,3 +125,5 @@ export async function mount(
     throw error;
   }
 }
+
+export type rendererApiContract = Pick<typeof import("./entry.js"), rendererApi>;

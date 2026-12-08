@@ -1,31 +1,58 @@
 import type { creditOutcome, readOutcome, treasuryRequest } from "@geomodforge/contracts";
+import {
+  treasuryAvailability,
+  treasuryCommand,
+  treasuryOperation,
+  treasuryOutcome,
+} from "@geomodforge/contracts";
 import type { authorContext } from "@geomodforge/sdk";
 import { once } from "../../shared/dispose.js";
-import type { treasuryAccess } from "../../shared/generation-wire.js";
+import { treasuryAccess } from "../../shared/generation-wire.js";
+import { type sessionStatus, sessionStatusField } from "../../shared/session-status.js";
 import { encodeTreasuryCommandArgs } from "../../shared/treasury-command-args.js";
-import { treasuryName } from "../../shared/treasury-names.js";
 import { campaignSession } from "./campaign.js";
-import { treasuryResponse } from "./treasury-reply.js";
+import { treasuryReplyKind, treasuryResponse } from "./treasury-reply.js";
+
+const nativeSessionField = {
+  client: "client",
+  worker: "worker",
+  status: "status",
+} as const;
+
+const nativeEvent = { error: "error", status: "status" } as const;
+const nativeCommand = "executeModScriptCommand";
+const transportLoss = "transport-loss";
+
+const nativeMethod = {
+  subscribe: "subscribe",
+  unsubscribe: "unsubscribe",
+  queryView: "queryView",
+  command: "command",
+} as const;
 
 type nativeSession = {
   client: {
     worker: { id: string };
-    sessionEpoch: number;
+    [sessionStatusField.sessionEpoch]: number;
     closed: boolean;
-    status?: { sessionId: number | null; sessionEpoch: number; connectionId?: string };
-    on(event: "status", listener: () => void): () => void;
+    [nativeSessionField.status]?: sessionStatus;
+    on(event: typeof nativeEvent.status, listener: () => void): () => void;
   };
-  on(event: "error", listener: () => void): () => void;
+  on(event: typeof nativeEvent.error, listener: () => void): () => void;
   dispose(): Promise<void>;
-  subscribe(view: string, args?: Record<string, unknown>): Promise<unknown>;
-  unsubscribe(view: string): Promise<unknown>;
-  queryView(view: string, args?: Record<string, unknown>): Promise<unknown>;
-  command(name: string, args?: unknown[]): Promise<unknown>;
+  [nativeMethod.subscribe](view: string, args?: Record<string, unknown>): Promise<unknown>;
+  [nativeMethod.unsubscribe](view: string): Promise<unknown>;
+  [nativeMethod.queryView](view: string, args?: Record<string, unknown>): Promise<unknown>;
+  [nativeMethod.command](name: string, args?: unknown[]): Promise<unknown>;
 };
 type nativeOperation =
-  | ["subscribe" | "queryView", string, Record<string, unknown>?]
-  | ["unsubscribe", string]
-  | ["command", string, unknown[]?];
+  | [
+      typeof nativeMethod.subscribe | typeof nativeMethod.queryView,
+      string,
+      Record<string, unknown>?,
+    ]
+  | [typeof nativeMethod.unsubscribe, string]
+  | [typeof nativeMethod.command, string, unknown[]?];
 
 export function nativeCampaign() {
   const lifetime = campaignSession();
@@ -55,25 +82,30 @@ export function nativeCampaign() {
       disconnect();
       const result = publish();
       const session = current();
-      const { client } = session;
-      const transport = client.worker.id;
-      const stamp = client.status;
-      if (stamp?.sessionId == null || client.closed || stamp.sessionEpoch !== client.sessionEpoch)
+      const { [nativeSessionField.client]: client } = session;
+      const transport = client[nativeSessionField.worker].id;
+      const stamp = client[nativeSessionField.status];
+      if (
+        stamp?.[sessionStatusField.sessionId] == null ||
+        client.closed ||
+        stamp[sessionStatusField.sessionEpoch] !== client[sessionStatusField.sessionEpoch]
+      )
         return result;
-      const id = String(stamp.sessionId);
-      const epoch = stamp.sessionEpoch;
-      const workerConnection = stamp.connectionId;
+      const id = String(stamp[sessionStatusField.sessionId]);
+      const epoch = stamp[sessionStatusField.sessionEpoch];
+      const workerConnection = stamp[sessionStatusField.connectionId];
       const connection = lifetime.connect(transport);
       const live = () => {
         if (active?.connection !== connection) return false;
+        const status = client[nativeSessionField.status];
         if (
-          session.client === client &&
+          session[nativeSessionField.client] === client &&
           !client.closed &&
-          client.worker.id === transport &&
-          client.sessionEpoch === epoch &&
-          client.status?.sessionId === stamp.sessionId &&
-          client.status.sessionEpoch === epoch &&
-          client.status.connectionId === workerConnection
+          client[nativeSessionField.worker].id === transport &&
+          client[sessionStatusField.sessionEpoch] === epoch &&
+          status?.[sessionStatusField.sessionId] === stamp[sessionStatusField.sessionId] &&
+          status[sessionStatusField.sessionEpoch] === epoch &&
+          status[sessionStatusField.connectionId] === workerConnection
         )
           return true;
         close();
@@ -85,8 +117,8 @@ export function nativeCampaign() {
         unsubscribe();
         unstatus();
       });
-      const unsubscribe = session.on("error", close);
-      const unstatus = client.on("status", live);
+      const unsubscribe = session.on(nativeEvent.error, close);
+      const unstatus = client.on(nativeEvent.status, live);
       const dispose = session.dispose.bind(session);
       session.dispose = () => {
         close();
@@ -104,32 +136,46 @@ export function nativeCampaign() {
       return {
         treasury() {
           const token = mount();
-          if (!token?.current) return { kind: "unavailable", reason: "session-ended" };
-          if (access !== "granted") return { kind: "unavailable", reason: access };
+          if (!token?.current)
+            return { kind: treasuryOutcome.unavailable, reason: treasuryOutcome.sessionEnded };
+          if (access !== treasuryAccess.granted)
+            return { kind: treasuryOutcome.unavailable, reason: access };
           const binding = active;
           if (!binding?.live() || !binding.workerConnection)
-            return { kind: "unavailable", reason: owner ? "session-ended" : "no-active-campaign" };
+            return {
+              kind: treasuryOutcome.unavailable,
+              reason: owner ? treasuryOutcome.sessionEnded : treasuryAvailability.noActiveCampaign,
+            };
           owner ??= lifetime.own(token.mod, () => {});
           if (owner) token.owned = owner;
           const currentOwner = owner;
           if (!currentOwner || !lifetime.current(binding.connection, currentOwner, token))
-            return { kind: "unavailable", reason: "session-ended" };
+            return { kind: treasuryOutcome.unavailable, reason: treasuryOutcome.sessionEnded };
 
-          function submit(operation: "read", amountBn?: undefined): Promise<readOutcome>;
-          function submit(operation: "credit", amountBn: number): Promise<creditOutcome>;
           function submit(
-            operation: "read" | "credit",
+            operation: typeof treasuryOperation.read,
+            amountBn?: undefined,
+          ): Promise<readOutcome>;
+          function submit(
+            operation: typeof treasuryOperation.credit,
+            amountBn: number,
+          ): Promise<creditOutcome>;
+          function submit(
+            operation: typeof treasuryOperation.read | typeof treasuryOperation.credit,
             amountBn?: number,
           ): Promise<readOutcome | creditOutcome> {
             if (!binding?.live() || !currentOwner || !token?.current)
-              return Promise.resolve({ kind: "issue", reason: "session-ended" });
+              return Promise.resolve({
+                kind: treasuryOutcome.issue,
+                reason: treasuryOutcome.sessionEnded,
+              });
             const requestId = crypto.randomUUID();
             const envelope = { owner: currentOwner.key, requestId };
             const request: treasuryRequest =
-              operation === "credit"
+              operation === treasuryOperation.credit
                 ? { ...envelope, operation, amountBn: amountBn as number }
                 : { ...envelope, operation };
-            const name = treasuryName(operation);
+            const name = treasuryCommand[operation];
             const payload = {
               modId: request.owner.modId,
               name,
@@ -145,53 +191,68 @@ export function nativeCampaign() {
               }
               const retired = () =>
                 settle({
-                  kind: "issue",
-                  reason: operation === "credit" ? "outcome-unknown" : "session-ended",
+                  kind: treasuryOutcome.issue,
+                  reason:
+                    operation === treasuryOperation.credit
+                      ? treasuryOutcome.outcomeUnknown
+                      : treasuryOutcome.sessionEnded,
                 });
               finish = lifetime.track(binding.connection, currentOwner, token, retired);
               if (!finish) {
-                resolve({ kind: "issue", reason: "session-ended" });
+                resolve({ kind: treasuryOutcome.issue, reason: treasuryOutcome.sessionEnded });
                 return;
               }
-              const failure = (cause: "transport-loss" | "command-failed" | "malformed") => {
+              const failure = (
+                cause:
+                  | typeof transportLoss
+                  | typeof treasuryReplyKind.commandFailed
+                  | typeof treasuryReplyKind.malformed,
+              ) => {
                 if (!binding.live()) retired();
-                else if (cause === "transport-loss" && operation === "read")
-                  settle({ kind: "issue", reason: "read-failed" });
+                else if (cause === transportLoss && operation === treasuryOperation.read)
+                  settle({ kind: treasuryOutcome.issue, reason: treasuryOutcome.readFailed });
                 else
                   settle({
-                    kind: "issue",
-                    reason: operation === "credit" ? "outcome-unknown" : "read-failed",
+                    kind: treasuryOutcome.issue,
+                    reason:
+                      operation === treasuryOperation.credit
+                        ? treasuryOutcome.outcomeUnknown
+                        : treasuryOutcome.readFailed,
                   });
               };
               const receive = (value: unknown) => {
                 if (!finish) return;
                 if (!binding.live()) return retired();
                 const result = treasuryResponse(value, request, name);
-                if (result.kind === "matched") settle(result.reply.outcome);
-                else if (result.kind === "unavailable")
-                  settle({ kind: "issue", reason: "unavailable" });
-                else if (result.kind === "refused")
+                if (result.kind === treasuryReplyKind.matched) settle(result.reply.outcome);
+                else if (result.kind === treasuryReplyKind.unavailable)
+                  settle({ kind: treasuryOutcome.issue, reason: treasuryOutcome.unavailable });
+                else if (result.kind === treasuryReplyKind.refused)
                   settle({
-                    kind: "issue",
-                    reason: operation === "credit" ? "credit-rejected" : "read-failed",
+                    kind: treasuryOutcome.issue,
+                    reason:
+                      operation === treasuryOperation.credit
+                        ? treasuryOutcome.creditRejected
+                        : treasuryOutcome.readFailed,
                   });
                 else failure(result.kind);
               };
               try {
-                void binding.session
-                  .command("executeModScriptCommand", [payload])
-                  .then(receive, () => failure("transport-loss"));
+                void binding.session[nativeMethod.command](nativeCommand, [payload]).then(
+                  receive,
+                  () => failure(transportLoss),
+                );
               } catch {
-                failure("transport-loss");
+                failure(transportLoss);
               }
             });
           }
 
           return {
-            kind: "available",
+            kind: treasuryAvailability.available,
             value: {
-              read: () => submit("read"),
-              creditBn: (amountBn) => submit("credit", amountBn),
+              read: () => submit(treasuryOperation.read),
+              creditBn: (amountBn) => submit(treasuryOperation.credit, amountBn),
             },
           };
         },
@@ -219,15 +280,15 @@ export function nativeCampaign() {
           const session = binding.session;
           let value: unknown;
           switch (name) {
-            case "subscribe":
-            case "queryView":
+            case nativeMethod.subscribe:
+            case nativeMethod.queryView:
               value = await session[name](target, args);
               break;
-            case "unsubscribe":
-              value = await session.unsubscribe(target);
+            case nativeMethod.unsubscribe:
+              value = await session[nativeMethod.unsubscribe](target);
               break;
-            case "command":
-              value = await session.command(target, args);
+            case nativeMethod.command:
+              value = await session[nativeMethod.command](target, args);
               break;
           }
           return { ...stamp, value };

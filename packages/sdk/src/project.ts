@@ -1,4 +1,4 @@
-type capabilityId = "treasury";
+import type { capabilityId } from "./vocabulary.js";
 
 export type modDefinition = {
   id: string;

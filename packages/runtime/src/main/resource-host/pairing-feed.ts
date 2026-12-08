@@ -1,3 +1,4 @@
+import { pairingRecord, rendererRoleRows } from "@geomodforge/contracts";
 import type { roleBytes } from "../../shared/launch-record.js";
 import type { openFeed } from "./dev-pairing.js";
 
@@ -14,29 +15,39 @@ type files = {
 
 export function pairingFeed(profile: string, files: files): openFeed {
   return (invitation, publish) => {
-    const directory = files.join(profile, "geomodforge-pairings", invitation.id);
+    const directory = files.join(profile, pairingRecord.directory, invitation.id);
     files.createDirectory(directory);
     try {
-      files.writeText(files.join(directory, "invitation.json"), JSON.stringify(invitation));
+      files.writeText(files.join(directory, pairingRecord.invitation), JSON.stringify(invitation));
       const close = files.watch(directory, (name) => {
-        if (name !== "current.json") return;
+        if (name !== pairingRecord.current) return;
         void publish(async () => {
           const revision: unknown = JSON.parse(
-            files.readText(files.join(directory, "current.json")),
-          ).revision;
+            files.readText(files.join(directory, pairingRecord.current)),
+          )[pairingRecord.fields.revision];
           if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision <= 0)
             throw new Error("Invalid generation revision");
-          const root = files.join(directory, `generation-${revision}`);
-          const metadata = JSON.parse(await files.readMetadata(root, "snapshot.json"));
-          if (metadata.revision !== revision || typeof metadata.style !== "boolean")
+          const root = files.join(directory, `${pairingRecord.generation}${revision}`);
+          const metadata = JSON.parse(await files.readMetadata(root, pairingRecord.snapshot));
+          if (
+            metadata[pairingRecord.fields.revision] !== revision ||
+            typeof metadata[pairingRecord.fields.style] !== "boolean"
+          )
             throw new Error("Invalid generation metadata");
           const roles = new Map<Parameters<roleBytes["get"]>[0], Uint8Array>();
-          roles.set("renderer-entry", await files.readRole(root, "ui.js"));
-          if (metadata.style) roles.set("renderer-style", await files.readRole(root, "styles.css"));
+          roles.set(
+            rendererRoleRows.script.role,
+            await files.readRole(root, rendererRoleRows.script.basename),
+          );
+          if (metadata[pairingRecord.fields.style])
+            roles.set(
+              rendererRoleRows.style.role,
+              await files.readRole(root, rendererRoleRows.style.basename),
+            );
           return {
-            id: metadata.id,
-            scope: metadata.scope,
-            baseline: metadata.baseline,
+            id: metadata[pairingRecord.fields.id],
+            scope: metadata[pairingRecord.fields.scope],
+            baseline: metadata[pairingRecord.fields.baseline],
             revision,
             roles,
           };

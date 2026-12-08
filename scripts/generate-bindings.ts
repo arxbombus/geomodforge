@@ -2,8 +2,11 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { generateBindings } from "@geomodforge/bindings";
+import { bindingArtifact } from "@geomodforge/contracts";
 import { fixtureLayout, masterName, rejectBackup } from "./qualification/paths.ts";
 import { decodeVerified } from "./qualification/selection.ts";
+
+const invalidCommand = "binding/invalid-command";
 
 async function run() {
   const { values } = parseArgs({
@@ -42,18 +45,18 @@ async function run() {
   }
   await mkdir(destination);
   await writeFile(
-    join(destination, "binding-pack.json"),
+    join(destination, bindingArtifact.pack),
     `${JSON.stringify(generated.value.pack)}\n`,
   );
   await writeFile(
-    join(destination, "binding-report.json"),
+    join(destination, bindingArtifact.report),
     `${JSON.stringify(generated.value.report)}\n`,
   );
 }
 
 run().catch(() => {
   process.stderr.write(
-    "binding/invalid-command Inspect the selection, fixtures root and output destination\n",
+    `${invalidCommand} Inspect the selection, fixtures root and output destination\n`,
   );
   process.exitCode = 1;
 });

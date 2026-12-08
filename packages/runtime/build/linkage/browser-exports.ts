@@ -4,9 +4,6 @@ import { fileURLToPath } from "node:url";
 import { rendererLinkage } from "@geomodforge/contracts";
 
 const runtime = new URL("../../", import.meta.url);
-const virtualEntry = "./generation-loader/solid-imports.js" as const;
-const virtualId = "\0geomodforge-solid-imports";
-
 type browserModule = { specifier: string; url: string; names: string[] };
 
 export async function browserExports(pins: { solid: string; web: string }) {
@@ -38,31 +35,18 @@ export async function browserExports(pins: { solid: string; web: string }) {
   modules.sort((a, b) => (a.specifier < b.specifier ? -1 : Number(a.specifier > b.specifier)));
   const paths = new Map(modules.map(({ specifier, url }) => [specifier, fileURLToPath(url)]));
   const imports = modules.flatMap(({ specifier, names }) =>
-    names.sort().map((name) => ({ specifier, name, hostKey: `${specifier}:${name}` })),
+    names.sort().map((name) => ({
+      [rendererLinkage.fields.specifier]: specifier,
+      [rendererLinkage.fields.name]: name,
+      [rendererLinkage.fields.hostKey]: rendererLinkage.hostKey(specifier, name),
+    })),
   );
-  const namespaces = new Map(modules.map(({ specifier }, index) => [specifier, `solid${index}`]));
-  const source = [
-    ...Array.from(
-      namespaces,
-      ([specifier, name]) => `import * as ${name} from ${JSON.stringify(specifier)};`,
-    ),
-    "export const hostImports = Object.freeze({",
-    ...imports.map(
-      ({ specifier, name, hostKey }) =>
-        `  ${JSON.stringify(hostKey)}: ${namespaces.get(specifier)}[${JSON.stringify(name)}],`,
-    ),
-    "});",
-  ].join("\n");
   return {
     imports,
-    entry: virtualEntry,
     plugin: {
       name: "geomodforge-solid-browser-exports",
       resolveId(id: string) {
-        return id === virtualEntry ? virtualId : paths.get(id);
-      },
-      load(id: string) {
-        if (id === virtualId) return source;
+        return paths.get(id);
       },
     },
   };

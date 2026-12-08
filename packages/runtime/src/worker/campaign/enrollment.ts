@@ -5,9 +5,12 @@ import {
   stripLaunchGrant,
 } from "../../shared/launch-grant.js";
 
-import type { nativeWorkerRecord } from "../../shared/native-worker-record.js";
+import {
+  nativeWorkerField,
+  type nativeWorkerRecord,
+  type nativeWorkerScript,
+} from "../../shared/native-worker-record.js";
 
-type script = { modId: string; version: string; data: Record<string, string> };
 type enrolled = { simulation: object; grant: launchGrant };
 
 export function workerEnrollment() {
@@ -15,15 +18,19 @@ export function workerEnrollment() {
   const connections = new WeakMap<object, string>();
 
   return {
-    enroll(simulation: object, record: nativeWorkerRecord, script: script) {
-      const { data } = script;
+    enroll(simulation: object, record: nativeWorkerRecord, script: nativeWorkerScript) {
+      const { [nativeWorkerField.data]: data } = script;
       if (!data || !Object.hasOwn(data, launchGrantKey)) return data;
-      const grant = decodeLaunchGrant(data[launchGrantKey], record.id, record.version);
+      const grant = decodeLaunchGrant(
+        data[launchGrantKey],
+        record[nativeWorkerField.id],
+        record[nativeWorkerField.version],
+      );
       const connection = connections.get(simulation);
       if (
         grant &&
-        record.id === script.modId &&
-        record.version === script.version &&
+        record[nativeWorkerField.id] === script[nativeWorkerField.modId] &&
+        record[nativeWorkerField.version] === script[nativeWorkerField.version] &&
         (connection === undefined || connection === grant.connectionId)
       ) {
         records.set(record, { simulation, grant });

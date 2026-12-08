@@ -3,8 +3,10 @@ import {
   checkArgs,
   generationEvent,
   type generationNotice,
+  ipcOperation,
   mountResult,
   type operation,
+  rowStatus,
 } from "../../shared/generation-wire.js";
 import type { launchRow, scope } from "../../shared/launch-record.js";
 import { devPairing, type openFeed } from "./dev-pairing.js";
@@ -113,8 +115,8 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
         listeners: new Map<string, string>(),
       };
       documents.set(document, state);
-      if (operation === "list") return rows.map((row) => ({ ...row.public }));
-      if (operation === "unsubscribe") {
+      if (operation === ipcOperation.list) return rows.map((row) => ({ ...row.public }));
+      if (operation === ipcOperation.unsubscribe) {
         const watched = state.listeners.get(handle as string);
         if (!watched) return false;
         state.listeners.delete(handle as string);
@@ -130,7 +132,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
         delivery = {};
         state.deliveries.set(handle, delivery);
       }
-      if (operation === "subscribe") {
+      if (operation === ipcOperation.subscribe) {
         if (!row.view || revoked.has(handle)) throw new Error("Renderer row unavailable");
         if ([...state.listeners.values()].includes(handle)) {
           removeListeners(state.listeners, handle);
@@ -142,8 +144,15 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
         return subscription;
       }
       const scope = row.scope;
-      if (operation === "approve" || operation === "withdraw" || operation === "pair") {
-        if (!scope || (operation === "pair" && (!row.view || revoked.has(handle) || delivery.pair)))
+      if (
+        operation === ipcOperation.approve ||
+        operation === ipcOperation.withdraw ||
+        operation === ipcOperation.pair
+      ) {
+        if (
+          !scope ||
+          (operation === ipcOperation.pair && (!row.view || revoked.has(handle) || delivery.pair))
+        )
           return false;
         const confirmation = {};
         confirmations.set(handle, confirmation);
@@ -155,7 +164,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
           row.scope !== scope
         )
           return false;
-        if (operation === "pair") {
+        if (operation === ipcOperation.pair) {
           const admitted = row.view;
           if (
             !admitted ||
@@ -183,10 +192,10 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
           );
           return true;
         }
-        host.persist(scope, operation === "approve");
-        if (operation === "withdraw") {
+        host.persist(scope, operation === ipcOperation.approve);
+        if (operation === ipcOperation.withdraw) {
           revoked.add(handle);
-          row.public.status = "approval-required";
+          row.public.status = rowStatus.approvalRequired;
           host.withdraw(handle);
           for (const [owner, value] of documents) {
             const tracked = value.deliveries.get(handle);
@@ -200,7 +209,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
         }
         return true;
       }
-      if (operation === "detach") {
+      if (operation === ipcOperation.detach) {
         if (!delivery.pair || delivery.detachPending) return false;
         if (delivery.claimed) {
           delivery.detachPending = true;
@@ -213,8 +222,8 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
         return true;
       }
       if (!row.view || revoked.has(handle))
-        return operation === "view" || operation === "retry" ? null : false;
-      if (operation === "view") {
+        return operation === ipcOperation.view || operation === ipcOperation.retry ? null : false;
+      if (operation === ipcOperation.view) {
         const issued = delivery.candidate ?? delivery.applied;
         if (issued) return issued.view;
         if (delivery.failed) return null;
@@ -233,7 +242,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
         item.view.pairing === pairing &&
         item.view.revision === revision &&
         item.view.script === script;
-      if (operation === "retry") {
+      if (operation === ipcOperation.retry) {
         if (
           !matches(delivery.failed) ||
           (pairing !== null && !delivery.pair?.current(delivery.failed.view.revision))
@@ -245,7 +254,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
       }
       const candidate = delivery.candidate;
       if (!matches(candidate)) return false;
-      if (operation === "claim") {
+      if (operation === ipcOperation.claim) {
         if (
           delivery.claimed ||
           (pairing !== null && !delivery.pair?.current(candidate.view.revision))

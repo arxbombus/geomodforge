@@ -1,4 +1,5 @@
 import type { campaignKey, treasuryRequest } from "@geomodforge/contracts";
+import { treasuryOperation } from "@geomodforge/contracts";
 
 type stamp = [connectionId: string, sessionId: string, epoch: number, requestId: string];
 type commandArgs = stamp | [...stamp, amountBn: number];
@@ -6,7 +7,7 @@ type commandArgs = stamp | [...stamp, amountBn: number];
 export function encodeTreasuryCommandArgs(request: treasuryRequest): commandArgs {
   const { connectionId, sessionId, sessionEpoch } = request.owner.campaign;
   const stamp: stamp = [connectionId, sessionId, sessionEpoch, request.requestId];
-  return request.operation === "credit" ? [...stamp, request.amountBn] : stamp;
+  return request.operation === treasuryOperation.credit ? [...stamp, request.amountBn] : stamp;
 }
 
 export function decodeTreasuryCommandArgs(
@@ -14,7 +15,8 @@ export function decodeTreasuryCommandArgs(
   operation: treasuryRequest["operation"],
   key: campaignKey,
 ) {
-  if (!Array.isArray(input) || input.length !== (operation === "credit" ? 5 : 4)) return;
+  if (!Array.isArray(input) || input.length !== (operation === treasuryOperation.credit ? 5 : 4))
+    return;
   const [connectionId, sessionId, epoch, requestId, amountBn]: unknown[] = input;
   if (
     connectionId !== key.connectionId ||

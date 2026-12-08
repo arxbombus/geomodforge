@@ -1,4 +1,5 @@
 import type { bindingGroup, bindingKey, bindingPack, bindingReport } from "@geomodforge/contracts";
+import { capabilityId } from "@geomodforge/contracts";
 
 export type generatedBindings = { pack: bindingPack<bindingGroup>; report: bindingReport };
 
@@ -10,6 +11,7 @@ function orderedGroup(group: bindingGroup): bindingGroup {
     unpackedEvidence: [...group.unpackedEvidence].sort((a, b) =>
       a.path < b.path ? -1 : Number(a.path > b.path),
     ),
+    ...(group.workerLedger && { workerLedger: group.workerLedger }),
   };
 }
 
@@ -21,6 +23,6 @@ export function packBindings(
   return {
     key,
     ...(boot && { boot: orderedGroup(boot) }),
-    capabilities: treasury ? { treasury: orderedGroup(treasury) } : {},
+    capabilities: treasury ? { [capabilityId.treasury]: orderedGroup(treasury) } : {},
   };
 }

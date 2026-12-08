@@ -1,5 +1,12 @@
-import { channel, operationNames } from "../../shared/generation-wire.js";
+import { rendererProtocol } from "@geomodforge/contracts";
+import { channel, noticeChannel, operationNames } from "../../shared/generation-wire.js";
 import type { frameDocument, resourceHost } from "./resource-host.js";
+
+const windowEvent = {
+  navigate: "did-navigate",
+  processGone: "render-process-gone",
+  destroyed: "destroyed",
+} as const;
 
 type frame = { url: string; send: (channel: string, value: unknown) => void };
 type request = { method: string; url: string };
@@ -53,14 +60,14 @@ export function bindWindow(
     active = undefined;
     if (previous) resources.forget(previous.document);
   }
-  const filter = { urls: ["geomodforge://ui/*"] };
+  const filter = { urls: [rendererProtocol.wildcard] };
   session.webRequest.onBeforeRequest(filter, (details, reply) => {
     reply({
       cancel:
         !active || details.frame !== active.frame || !resources.allow(details, active.document),
     });
   });
-  session.protocol.handle("geomodforge", (request) => respond(resources.serve(request)));
+  session.protocol.handle(rendererProtocol.scheme, (request) => respond(resources.serve(request)));
   for (const name of operationNames) {
     ipc.handle(channel + name, ({ sender, senderFrame }, ...args) => {
       if (
@@ -79,23 +86,22 @@ export function bindWindow(
             active?.document === document &&
             senderFrame === webContents.mainFrame &&
             senderFrame.url === page,
-          send: (subscription, notice) =>
-            senderFrame.send(`${channel}notice`, { subscription, notice }),
+          send: (subscription, notice) => senderFrame.send(noticeChannel, { subscription, notice }),
         };
         active = { frame: senderFrame, document };
       }
       return resources.invoke(active.document, name, args);
     });
   }
-  webContents.on("did-navigate", () => {
+  webContents.on(windowEvent.navigate, () => {
     invalidate();
     navigated = true;
   });
-  webContents.on("render-process-gone", invalidate);
-  webContents.once("destroyed", () => {
+  webContents.on(windowEvent.processGone, invalidate);
+  webContents.once(windowEvent.destroyed, () => {
     invalidate();
     for (const name of operationNames) ipc.removeHandler(channel + name);
     session.webRequest.onBeforeRequest(filter, null);
-    session.protocol.unhandle("geomodforge");
+    session.protocol.unhandle(rendererProtocol.scheme);
   });
 }

@@ -13,7 +13,7 @@ test("emits identical pack and report bytes from independent miniature copies", 
       if (result.kind !== "ok") throw new Error(JSON.stringify(result));
       const key = JSON.stringify({
         build: inputs.build,
-        generatorRevision: "4",
+        generatorRevision: "5",
         bindingSchemaVersion: 1,
       });
       const expectedHelpers = JSON.stringify(
@@ -29,7 +29,9 @@ test("emits identical pack and report bytes from independent miniature copies", 
       );
       const looseHook =
         '{"id":"worker-entry","slot":"worker-entry","source":{"kind":"loose-worker","path":"Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"},"startByte":0,"endByte":8,"expectedBytes":"d29ya2VyKCk=","operation":"verify"}';
-      const pack = `{"key":${key},"boot":{"hooks":[{"id":"main-scheme","slot":"main-scheme","source":{"kind":"packed","path":"electron/main.js"},"startByte":9,"endByte":15,"expectedBytes":"Ym9vdCgp","operation":"replace"},${looseHook}],"symbolSlots":{"main":{"main-scheme":"boot"},"worker":{"worker-entry":"worker"}},"unpackedEvidence":[]},"capabilities":{"treasury":{"hooks":[{"id":"main-worker-scripts","slot":"main-worker-scripts","source":{"kind":"packed","path":"electron/main.js"},"startByte":16,"endByte":22,"expectedBytes":"ZnVuZCgp","operation":"insert","side":"after"}],"symbolSlots":{},"unpackedEvidence":${expectedHelpers}}}}\n`;
+      expect(result.value.pack.capabilities.treasury?.workerLedger).toEqual(target.workerLedger);
+      expect(result.value.pack.boot).not.toHaveProperty("workerLedger");
+      const pack = `{"key":${key},"boot":{"hooks":[{"id":"main-scheme","slot":"main-scheme","source":{"kind":"packed","path":"electron/main.js"},"startByte":9,"endByte":15,"expectedBytes":"Ym9vdCgp","operation":"replace"},${looseHook}],"symbolSlots":{"main":{"main-scheme":"boot"},"worker":{"worker-entry":"worker"}},"unpackedEvidence":[]},"capabilities":{"treasury":{"hooks":[{"id":"main-worker-scripts","slot":"main-worker-scripts","source":{"kind":"packed","path":"electron/main.js"},"startByte":16,"endByte":22,"expectedBytes":"ZnVuZCgp","operation":"insert","side":"after"}],"symbolSlots":{},"unpackedEvidence":${expectedHelpers},"workerLedger":${JSON.stringify(target.workerLedger)}}}}\n`;
       const report = `{"key":${key},"bootstrap":{"kind":"available"},"capabilities":{"treasury":{"kind":"available"}}}\n`;
       const actual = [
         `${JSON.stringify(result.value.pack)}\n`,

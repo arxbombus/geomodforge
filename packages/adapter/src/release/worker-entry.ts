@@ -1,1 +1,3 @@
-export const workerEntryPath = "renderer/simulation-worker.bundle.js";
+import { macMember, macWorkerBasename } from "@geomodforge/contracts";
+export const stagedWorkerName = macWorkerBasename;
+export const workerEntryPath = macMember.worker;

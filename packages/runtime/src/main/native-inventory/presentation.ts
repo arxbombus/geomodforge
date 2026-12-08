@@ -1,14 +1,19 @@
+import { nativePresentationKey } from "@geomodforge/contracts";
+import { inventoryField } from "../../shared/inventory-record.js";
 import type { nativeHost } from "./inventory.js";
 
-export const presentationCapture = Symbol.for("geomodforge.nativePresentation");
+export const presentationCapture = Symbol.for(nativePresentationKey);
 
 type asset = { family: string; key: string; publicValue: object; url?: string };
 export type presentation = Record<string, Record<string, { modId: string }>> & {
   [presentationCapture]?: { entries: [string, asset][]; images: Map<string, unknown> };
 };
 
-export function applyPresentation(snapshot: nativeHost["snapshot"], refused: ReadonlySet<string>) {
-  const assets = snapshot.assets;
+export function applyPresentation(
+  snapshot: nativeHost[typeof inventoryField.snapshot],
+  refused: ReadonlySet<string>,
+) {
+  const assets = snapshot[inventoryField.assets];
   const capture = assets[presentationCapture];
   if (!capture) return;
   delete assets[presentationCapture];
@@ -16,7 +21,7 @@ export function applyPresentation(snapshot: nativeHost["snapshot"], refused: Rea
 
   for (const family of Object.values(assets))
     for (const key of Object.keys(family)) delete family[key];
-  snapshot.conflicts.length = 0;
+  snapshot[inventoryField.conflicts].length = 0;
   for (const [modId, asset] of capture.entries) {
     if (refused.has(modId)) {
       if (asset.url) capture.images.delete(asset.url);
@@ -27,7 +32,7 @@ export function applyPresentation(snapshot: nativeHost["snapshot"], refused: Rea
     assets[asset.family] = family;
     const previous = family[asset.key];
     if (previous)
-      snapshot.conflicts.push({
+      snapshot[inventoryField.conflicts].push({
         family: asset.family,
         key: asset.key,
         previous: previous.modId,

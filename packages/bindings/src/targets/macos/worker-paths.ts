@@ -1,2 +1,4 @@
-export const workerEntryPath = "renderer/simulation-worker.bundle.js";
-export const workerBundlePath = `Contents/Resources/app.asar.unpacked/${workerEntryPath}`;
+import { macMember, macRolePaths } from "@geomodforge/contracts";
+
+export const workerEntryPath = macMember.worker;
+export const workerBundlePath = macRolePaths.worker;

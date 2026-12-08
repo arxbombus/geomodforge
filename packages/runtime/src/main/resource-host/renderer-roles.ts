@@ -1,7 +1,14 @@
+import { rendererProtocol, rendererRoleRows } from "@geomodforge/contracts";
 import type { roleView } from "../../shared/generation-wire.js";
 import type { roleBytes } from "../../shared/launch-record.js";
 
 export type documentLease = { current(): boolean };
+
+const roleMethod = "GET";
+const roleMime = {
+  script: "text/javascript; charset=utf-8",
+  style: "text/css; charset=utf-8",
+} as const;
 
 type resource = {
   document: documentLease;
@@ -23,14 +30,14 @@ export function rendererRoles(newId: () => string) {
         treasury: roleView["treasury"];
       },
     ) {
-      const root = `geomodforge://ui/${newId()}`;
-      const script = `${root}/ui.js`;
-      const style = `${root}/styles.css`;
-      const js = input.roles.get("renderer-entry");
+      const root = `${rendererProtocol.prefix}${newId()}`;
+      const script = `${root}${rendererRoleRows.script.suffix}`;
+      const style = `${root}${rendererRoleRows.style.suffix}`;
+      const js = input.roles.get(rendererRoleRows.script.role);
       if (!js || !document.current()) throw new Error("Renderer view unavailable");
-      resources.set(script, { document, bytes: js, mime: "text/javascript; charset=utf-8" });
-      const css = input.roles.get("renderer-style");
-      if (css) resources.set(style, { document, bytes: css, mime: "text/css; charset=utf-8" });
+      resources.set(script, { document, bytes: js, mime: roleMime.script });
+      const css = input.roles.get(rendererRoleRows.style.role);
+      if (css) resources.set(style, { document, bytes: css, mime: roleMime.style });
       const view: roleView = {
         handle: input.handle,
         pairing: input.pairing,
@@ -51,7 +58,7 @@ export function rendererRoles(newId: () => string) {
     },
     find(url: string, method: string) {
       const resource = resources.get(url);
-      return method === "GET" && resource?.document.current() ? resource : undefined;
+      return method === roleMethod && resource?.document.current() ? resource : undefined;
     },
   };
 }

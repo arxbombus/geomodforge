@@ -1,17 +1,17 @@
 import type { creditOutcome, readOutcome } from "@geomodforge/contracts";
-import { treasuryName } from "../../shared/treasury-names.js";
+import { treasuryAccount, treasuryCommand, treasuryOutcome } from "@geomodforge/contracts";
 
 type player = { key: string };
 type sovereign = { id: string; cashAccountId: string; fundingNeedLiabilityAccountId: string };
 type account = {
   id: string;
   closed: boolean;
-  normal: string;
-  ownerType: string;
+  normal: treasuryAccount["normal"] | undefined;
+  ownerType: treasuryAccount["ownerType"] | undefined;
   ownerId: string;
   countryKey: string;
   currencyCode: string;
-  kind: string;
+  kind: treasuryAccount["kind"] | undefined;
   balanceBn: number;
 };
 type entry = { accountId: string; debitBn?: number; creditBn?: number };
@@ -26,10 +26,7 @@ type receipt = {
     entries: entry[];
   };
 };
-type simulation = {
-  campaignIntegrity?: { usedCheatIds?: string[] };
-  finance?: { sequence?: number };
-};
+type simulation = object;
 type posting = {
   kind: string;
   purposeId: string;
@@ -37,15 +34,12 @@ type posting = {
 };
 
 export type ledger = {
-  player(sim: simulation): player | null;
-  sovereign(sim: simulation, country: player): sovereign | null;
-  account(sim: simulation, country: player, id: string): account | null;
-  budgetAccount(
-    sim: simulation,
-    country: player,
-    kind: "revenue",
-    purposeId: string,
-  ): account | null;
+  currentPlayer(sim: simulation): player | null;
+  sovereignAccounts(sim: simulation, country: player): sovereign | null;
+  lookupAccount(sim: simulation, country: player, id: string): account | null;
+  revenueAccount(sim: simulation, country: player, purposeId: string): account | null;
+  sequence(sim: simulation): number | undefined;
+  hasRulesMembership(sim: simulation, modId: string): boolean;
   cashBalance(sim: simulation, country: player): number;
   fundingBalance(sim: simulation, country: player): number;
   toUnits(amountBn: number): number;
@@ -55,14 +49,9 @@ export type ledger = {
 };
 
 const purposeId = "geomodforge";
-const readFailed = { kind: "issue", reason: "read-failed" } as const;
-const rejected = { kind: "issue", reason: "credit-rejected" } as const;
-const unknown = { kind: "issue", reason: "outcome-unknown" } as const;
-
-export function hasRulesMembership(simulation: simulation, modId: string) {
-  const markers = simulation.campaignIntegrity?.usedCheatIds;
-  return Array.isArray(markers) && markers.includes(`mod:${modId}`);
-}
+const readFailed = { kind: treasuryOutcome.issue, reason: treasuryOutcome.readFailed } as const;
+const rejected = { kind: treasuryOutcome.issue, reason: treasuryOutcome.creditRejected } as const;
+const unknown = { kind: treasuryOutcome.issue, reason: treasuryOutcome.outcomeUnknown } as const;
 
 function units(native: ledger, amount: number) {
   if (!native.withinBounds(amount)) throw new Error("Treasury bounds");
@@ -85,15 +74,15 @@ function validAccount(
   account: account | null,
   sovereign: sovereign,
   country: player,
-  kind: string,
-  normal: string,
+  kind: treasuryAccount["kind"],
+  normal: treasuryAccount["normal"],
 ): account is account {
   return (
     !!account &&
     !account.closed &&
     account.kind === kind &&
     account.normal === normal &&
-    account.ownerType === "treasury" &&
+    account.ownerType === treasuryAccount.ownerType.sovereign &&
     account.ownerId === sovereign.id &&
     account.countryKey === country.key &&
     !!account.currencyCode
@@ -101,12 +90,15 @@ function validAccount(
 }
 
 function cashAccount(native: ledger, sim: simulation) {
-  const country = native.player(sim);
+  const country = native.currentPlayer(sim);
   if (!country) return;
-  const sovereign = native.sovereign(sim, country);
+  const sovereign = native.sovereignAccounts(sim, country);
   if (!sovereign) return;
-  const cash = native.account(sim, country, sovereign.cashAccountId);
-  if (!validAccount(cash, sovereign, country, "treasury_cash", "debit")) return;
+  const cash = native.lookupAccount(sim, country, sovereign.cashAccountId);
+  if (
+    !validAccount(cash, sovereign, country, treasuryAccount.kind.cash, treasuryAccount.normal.debit)
+  )
+    return;
   return { country, sovereign, cash };
 }
 
@@ -116,7 +108,7 @@ export function readCash(native: ledger, sim: simulation): readOutcome {
     if (!state) return readFailed;
     const balanceBn = native.cashBalance(sim, state.country);
     units(native, balanceBn);
-    return { kind: "ok", value: { balanceBn } };
+    return { kind: treasuryOutcome.ok, value: { balanceBn } };
   } catch {
     return readFailed;
   }
@@ -126,11 +118,23 @@ function creditState(native: ledger, sim: simulation, amountUnits: number) {
   const state = cashAccount(native, sim);
   if (!state) return;
   const { country, sovereign, cash } = state;
-  const revenue = native.budgetAccount(sim, country, "revenue", purposeId);
-  const funding = native.account(sim, country, sovereign.fundingNeedLiabilityAccountId);
+  const revenue = native.revenueAccount(sim, country, purposeId);
+  const funding = native.lookupAccount(sim, country, sovereign.fundingNeedLiabilityAccountId);
   if (
-    !validAccount(revenue, sovereign, country, "treasury_revenue", "credit") ||
-    !validAccount(funding, sovereign, country, "treasury_funding_need", "credit") ||
+    !validAccount(
+      revenue,
+      sovereign,
+      country,
+      treasuryAccount.kind.revenue,
+      treasuryAccount.normal.credit,
+    ) ||
+    !validAccount(
+      funding,
+      sovereign,
+      country,
+      treasuryAccount.kind.funding,
+      treasuryAccount.normal.credit,
+    ) ||
     cash.currencyCode !== revenue.currencyCode ||
     cash.currencyCode !== funding.currencyCode ||
     new Set([cash.id, revenue.id, funding.id]).size !== 3
@@ -198,10 +202,10 @@ export function creditCash(
   }
   if (!state) return rejected;
   const { country, cash, revenue, beforeBn, cashAfter, revenueAfter } = state;
-  const sequence = sim.finance?.sequence;
-  if (!Number.isSafeInteger(sequence) || !hasRulesMembership(sim, modId)) return rejected;
+  const sequence = native.sequence(sim);
+  if (!Number.isSafeInteger(sequence) || !native.hasRulesMembership(sim, modId)) return rejected;
   try {
-    const kind = treasuryName("credit");
+    const kind = treasuryCommand.credit;
     const amountBn = native.fromUnits(amountUnits);
     const result = native.postCredit(sim, country, amountBn, {
       purposeId,
@@ -212,12 +216,12 @@ export function creditCash(
       result.ok === false &&
       !result.transaction &&
       result.amountBn === 0 &&
-      sim.finance?.sequence === sequence
+      native.sequence(sim) === sequence
     )
       return rejected;
     const transaction = result.transaction;
     const afterBn = native.cashBalance(sim, country);
-    const afterRevenue = native.budgetAccount(sim, country, "revenue", purposeId);
+    const afterRevenue = native.revenueAccount(sim, country, purposeId);
     if (
       result.ok !== true ||
       !transaction?.id ||
@@ -228,7 +232,7 @@ export function creditCash(
       transaction.refs.modId !== modId ||
       transaction.refs.requestId !== requestId ||
       transaction.sequence !== Number(sequence) + 1 ||
-      sim.finance?.sequence !== transaction.sequence ||
+      native.sequence(sim) !== transaction.sequence ||
       !confirmed(native, transaction, cash, revenue, amountUnits) ||
       units(native, afterBn) !== cashAfter ||
       !afterRevenue ||
@@ -236,7 +240,7 @@ export function creditCash(
       units(native, afterRevenue.balanceBn) !== revenueAfter
     )
       return unknown;
-    return { kind: "ok", value: { beforeBn, afterBn } };
+    return { kind: treasuryOutcome.ok, value: { beforeBn, afterBn } };
   } catch {
     return unknown;
   }

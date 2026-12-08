@@ -1,5 +1,6 @@
 import { type compiledEntry, rendererLinkage } from "@geomodforge/contracts";
 import type { pageDefinition } from "@geomodforge/sdk";
+import { pageEvent } from "../../shared/generation-wire.js";
 
 type factory = (imports: Readonly<Record<string, unknown>>) => compiledEntry<pageDefinition>;
 type browser = Pick<Window, "document" | "addEventListener" | "removeEventListener">;
@@ -49,8 +50,8 @@ export function classicScript(window: browser, hostImports: Parameters<factory>[
       });
       function cleanup() {
         pending.delete(element);
-        signal.removeEventListener("abort", abort);
-        window.removeEventListener("error", evaluationError);
+        signal.removeEventListener(pageEvent.abort, abort);
+        window.removeEventListener(pageEvent.error, evaluationError);
         element.onload = element.onerror = null;
         element.remove();
       }
@@ -73,8 +74,8 @@ export function classicScript(window: browser, hostImports: Parameters<factory>[
         reject(new Error("Unable to load the Geo ModForge script"));
       };
       if (signal.aborted) return abort();
-      signal.addEventListener("abort", abort, { once: true });
-      window.addEventListener("error", evaluationError);
+      signal.addEventListener(pageEvent.abort, abort, { once: true });
+      window.addEventListener(pageEvent.error, evaluationError);
       element.src = url;
       document.head.append(element);
     });

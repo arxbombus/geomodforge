@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, open, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { gameStore, macMember } from "@geomodforge/contracts";
 import { readPe } from "../integrity/pe-integrity.ts";
 import { CodeSignatureError, checkCodeSignature } from "../platform/macos/code-signature.ts";
 import { findInterruptedProbe } from "../platform/macos/interrupted-probe.ts";
@@ -150,7 +151,7 @@ type MacBaseline = {
   build: {
     keyVersion: 1;
     gameVersion: string;
-    store: { kind: "steam"; appId: string; buildId: string };
+    store: { kind: typeof gameStore.steam; appId: string; buildId: string };
     target: { platform: string; arch: string };
     pristine: Record<
       "asar" | "worker" | "executable" | "plist" | "seal",
@@ -230,12 +231,14 @@ async function scan(
       if (!(cause instanceof AsarMemberError)) throw cause;
       // The identity source is reported first, as its lookup would report it. Once it is
       // reachable, a fault elsewhere in the header must not mask the whole-file fingerprint.
-      cause.checkPacked("package.json", packageLimit);
+      cause.checkPacked(macMember.manifest, packageLimit);
       await checkFingerprints();
       throw cause;
     });
     mismatch = "integrity-mismatch";
-    const pkg: unknown = JSON.parse(decode(await asar.readPacked("package.json", packageLimit)));
+    const pkg: unknown = JSON.parse(
+      decode(await asar.readPacked(macMember.manifest, packageLimit)),
+    );
     if (!pkg || typeof pkg !== "object" || !("version" in pkg) || typeof pkg.version !== "string") {
       throw new Error("invalid package.json version");
     }
@@ -286,7 +289,7 @@ async function scan(
           build: {
             keyVersion: 1,
             gameVersion: pkg.version,
-            store: { kind: "steam", appId, buildId },
+            store: { kind: gameStore.steam, appId, buildId },
             target: { platform: profile.platform, arch: profile.arch },
             pristine: {
               asar: pin(profile.asar),

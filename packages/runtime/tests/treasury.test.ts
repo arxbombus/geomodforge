@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { treasuryResponse } from "../src/renderer/session/treasury-reply.js";
 import {
   decodeTreasuryCommandArgs,
@@ -7,13 +7,7 @@ import {
 import type { ledger } from "../src/worker/treasury/accounts.js";
 import { treasuryCommands } from "../src/worker/treasury/command.js";
 
-afterEach(() => vi.unstubAllGlobals());
-
 function fixture() {
-  vi.stubGlobal("runtimeTreasuryNames", {
-    read: "geomodforge_treasury_read",
-    credit: "geomodforge_treasury_credit",
-  });
   const record = { id: "utility", version: "1.0.0", failed: null, phase: "idle" };
   const connectionId = "640ddd78-68df-4f1b-bf91-324816808d74";
   const key = { connectionId, sessionId: "22", sessionEpoch: 1 };
@@ -32,24 +26,30 @@ function fixture() {
   };
   const common = {
     closed: false,
-    ownerType: "treasury",
+    ownerType: "sovereign" as const,
     ownerId: "state",
     countryKey: "player",
     currencyCode: "USD",
   };
-  const cash = { ...common, id: "cash", kind: "treasury_cash", normal: "debit", balanceBn: 1 };
+  const cash = {
+    ...common,
+    id: "cash",
+    kind: "cash" as const,
+    normal: "debit" as const,
+    balanceBn: 1,
+  };
   const revenue = {
     ...common,
     id: "revenue",
-    kind: "treasury_revenue",
-    normal: "credit",
+    kind: "revenue" as const,
+    normal: "credit" as const,
     balanceBn: 3,
   };
   const funding = {
     ...common,
     id: "funding",
-    kind: "treasury_funding_need",
-    normal: "credit",
+    kind: "funding" as const,
+    normal: "credit" as const,
     balanceBn: 0,
   };
   const post = vi.fn<ledger["postCredit"]>((_, __, amountBn, { kind, purposeId, refs }) => {
@@ -73,10 +73,12 @@ function fixture() {
     };
   });
   const native: ledger = {
-    player: () => country,
-    sovereign: () => sovereign,
-    account: (_, __, id) => (id === "cash" ? cash : id === "funding" ? funding : null),
-    budgetAccount: () => revenue,
+    currentPlayer: () => country,
+    sovereignAccounts: () => sovereign,
+    lookupAccount: (_, __, id) => (id === "cash" ? cash : id === "funding" ? funding : null),
+    revenueAccount: () => revenue,
+    sequence: () => sim.finance.sequence,
+    hasRulesMembership: (_, id) => sim.campaignIntegrity.usedCheatIds.includes(`mod:${id}`),
     cashBalance: () => cash.balanceBn,
     fundingBalance: () => funding.balanceBn,
     toUnits: (amount) => Math.round(amount * 1e8),

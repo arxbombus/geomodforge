@@ -1,3 +1,4 @@
+import { pairingRecord, rendererRoleRows } from "@geomodforge/contracts";
 import { once } from "../../shared/dispose.js";
 import {
   type admittedView,
@@ -7,8 +8,12 @@ import {
 } from "../../shared/launch-record.js";
 import type { documentLease } from "./renderer-roles.js";
 
-export type invitation = { id: string; scope: scope; baseline: string };
-export type snapshot = invitation & { revision: number; roles: roleBytes };
+export type invitation = {
+  [pairingRecord.fields.id]: string;
+  [pairingRecord.fields.scope]: scope;
+  [pairingRecord.fields.baseline]: string;
+};
+export type snapshot = invitation & { [pairingRecord.fields.revision]: number; roles: roleBytes };
 export type openFeed = (
   invitation: invitation,
   publish: (read: () => Promise<snapshot>) => Promise<void>,
@@ -38,14 +43,14 @@ export function devPairing(
           snapshot.baseline !== admitted.baseline ||
           !Number.isSafeInteger(snapshot.revision) ||
           snapshot.revision <= revision ||
-          !snapshot.roles.has("renderer-entry") ||
+          !snapshot.roles.has(rendererRoleRows.script.role) ||
           [...snapshot.roles.keys()].some(
-            (role) => role !== "renderer-entry" && role !== "renderer-style",
+            (role) => role !== rendererRoleRows.script.role && role !== rendererRoleRows.style.role,
           )
         )
           return;
         const roles = new Map<Parameters<roleBytes["get"]>[0], Uint8Array>();
-        for (const role of ["renderer-entry", "renderer-style"] as const) {
+        for (const { role } of Object.values(rendererRoleRows)) {
           const bytes = snapshot.roles.get(role);
           if (bytes) roles.set(role, Uint8Array.from(bytes));
         }

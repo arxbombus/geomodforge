@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { readAsar, sha256, verifyArchiveIdentity } from "../release/binding-sources.ts";
+import { asarBasename, macMember } from "@geomodforge/contracts";
+import {
+  asarAlgorithm,
+  asarMember,
+  readAsar,
+  sha256,
+  verifyArchiveIdentity,
+} from "../release/binding-sources.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
 import { workerEntryPath } from "../release/worker-entry.ts";
 import {
@@ -21,9 +28,9 @@ import {
 import { pathKey, realpath } from "../transaction/installer-lock.ts";
 
 const edits = [
-  ["electron/main.js", "/* geomodforge-stage-main */"],
-  ["electron/preload.js", "/* geomodforge-stage-preload */"],
-  ["renderer/app.bundle.js", "/* geomodforge-stage-renderer */"],
+  [macMember.main, "/* geomodforge-stage-main */"],
+  [macMember.preload, "/* geomodforge-stage-preload */"],
+  [macMember.renderer, "/* geomodforge-stage-renderer */"],
 ] as const;
 const chunkSize = 1024 * 1024;
 
@@ -51,10 +58,15 @@ export async function stagePackedArchive(
   stageDir: stageDirectory,
   worker?: {
     sizeBytes: number;
-    integrity: { algorithm: "SHA256"; hash: string; blockSize: number; blocks: string[] };
+    integrity: {
+      algorithm: typeof asarAlgorithm.sha256;
+      hash: string;
+      blockSize: number;
+      blocks: string[];
+    };
   },
 ) {
-  const stagedPath = join(stageDir.path, "app.asar");
+  const stagedPath = join(stageDir.path, asarBasename);
   const { asar, asarSnapshot, profile } = target;
   let operation = "open locked archive";
   let path = asar;
@@ -111,19 +123,19 @@ export async function stagePackedArchive(
     for (const [entryPath, payload] of edits) {
       const bytes = await archive.readPacked(entryPath, 128 * 1024 * 1024);
       const entry = editor.entryAt(entryPath);
-      const blockSize = entry.integrity?.blockSize;
+      const blockSize = entry[asarMember.integrity]?.[asarMember.blockSize];
       if (blockSize === undefined || !Number.isSafeInteger(blockSize) || blockSize <= 0) {
         throw new Error(`Invalid original block size for ${entryPath}`);
       }
       const replacement = Buffer.concat([bytes, Buffer.from(`\n${payload}`)]);
-      entry.offset = String(offset);
-      entry.size = replacement.length;
-      entry.integrity = {
-        ...entry.integrity,
-        algorithm: "SHA256",
-        hash: sha256(replacement),
-        blockSize,
-        blocks: blockHashes(replacement, blockSize),
+      entry[asarMember.offset] = String(offset);
+      entry[asarMember.size] = replacement.length;
+      entry[asarMember.integrity] = {
+        ...entry[asarMember.integrity],
+        [asarMember.algorithm]: asarAlgorithm.sha256,
+        [asarMember.hash]: sha256(replacement),
+        [asarMember.blockSize]: blockSize,
+        [asarMember.blocks]: blockHashes(replacement, blockSize),
       };
       offset += replacement.length;
       replacements.set(entryPath, replacement);
@@ -131,11 +143,15 @@ export async function stagePackedArchive(
 
     if (worker) {
       const entry = editor.entryAt(workerEntryPath);
-      if (entry.unpacked !== true || entry.offset !== undefined || entry.files) {
+      if (
+        entry[asarMember.unpacked] !== true ||
+        entry[asarMember.offset] !== undefined ||
+        entry[asarMember.files]
+      ) {
         throw new Error("Expected an unpacked worker file.");
       }
-      entry.size = worker.sizeBytes;
-      entry.integrity = worker.integrity;
+      entry[asarMember.size] = worker.sizeBytes;
+      entry[asarMember.integrity] = worker.integrity;
     }
     const json = Buffer.from(JSON.stringify(editor.header), "utf8");
     const frame = frameHeader(json);
@@ -145,7 +161,7 @@ export async function stagePackedArchive(
     if (!(await sourceUnchanged(true))) return changed();
     operation = "create stage file";
     path = stagedPath;
-    const output = await stageDir.openStageFile("app.asar");
+    const output = await stageDir.openStageFile(asarBasename);
     operation = "write stage file";
     const written = createHash("sha256");
     let position = 0;
@@ -215,23 +231,30 @@ export async function stagePackedArchive(
       checkValue(sha256(json), result.headerDigest, "stage header hash");
       if (worker) {
         const entry = result.entryAt(workerEntryPath);
-        checkValue(worker.sizeBytes, entry.size ?? -1, "worker size");
+        checkValue(worker.sizeBytes, entry[asarMember.size] ?? -1, "worker size");
         checkValue(
           JSON.stringify(worker.integrity),
-          JSON.stringify(entry.integrity),
+          JSON.stringify(entry[asarMember.integrity]),
           "worker integrity",
         );
-        if (entry.unpacked !== true || entry.offset !== undefined || entry.files) {
+        if (
+          entry[asarMember.unpacked] !== true ||
+          entry[asarMember.offset] !== undefined ||
+          entry[asarMember.files]
+        ) {
           throw new Error("Invalid staged worker entry.");
         }
       }
       for (const [entryPath, expected] of replacements) {
         const bytes = await result.readPacked(entryPath, expected.length);
         if (!bytes.equals(expected)) throw new Error(`Staged script changed for ${entryPath}`);
-        const metadata = result.entryAt(entryPath).integrity;
+        const metadata = result.entryAt(entryPath)[asarMember.integrity];
+        const blockSize = metadata?.[asarMember.blockSize];
         if (
-          !metadata?.blockSize ||
-          JSON.stringify(metadata.blocks) !== JSON.stringify(blockHashes(bytes, metadata.blockSize))
+          !metadata ||
+          !blockSize ||
+          JSON.stringify(metadata[asarMember.blocks]) !==
+            JSON.stringify(blockHashes(bytes, blockSize))
         ) {
           throw new Error(`Staged block hashes disagree for ${entryPath}`);
         }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extractFile, getRawHeader, statFile, uncache } from "@electron/asar";
+import { asarMember } from "@geomodforge/asar-source";
 
 export const maxMemberBytes = 128 * 1024 * 1024;
 
@@ -11,7 +12,7 @@ export function inspectPath(archive: string) {
     packed(member: string, expected: Buffer) {
       const entry = statFile(archive, member, false);
       if (
-        "offset" in entry &&
+        asarMember.offset in entry &&
         !entry.unpacked &&
         entry.size === expected.length &&
         entry.size <= maxMemberBytes

@@ -1,10 +1,13 @@
 import type {
   bindingHook,
+  bindingOperation,
+  bindingSide,
   bindingSlot,
   diagnostic,
   gameBuildKey,
   runtimeRealm,
   unpackedEvidence,
+  workerLedgerMapping,
 } from "@geomodforge/contracts";
 
 export type generationInputs = {
@@ -25,13 +28,20 @@ export type selector = {
   literal: string;
   context?: string;
   symbol?: string;
-} & ({ operation: "insert"; side: "before" | "after" } | { operation: "verify" | "replace" });
+} & (
+  | {
+      operation: typeof bindingOperation.insert;
+      side: typeof bindingSide.before | typeof bindingSide.after;
+    }
+  | { operation: typeof bindingOperation.verify | typeof bindingOperation.replace }
+);
 
 export type bindingTarget = {
   build: gameBuildKey;
   header: string;
   boot: readonly selector[];
   treasury: readonly selector[];
+  workerLedger: workerLedgerMapping;
 };
 
 export type targetReader = (bundle: string, target: bindingTarget) => Promise<observation>;

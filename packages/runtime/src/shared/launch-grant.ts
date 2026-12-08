@@ -1,9 +1,10 @@
+import { capabilityId } from "@geomodforge/contracts";
 export const launchGrantKey = "@geomodforge/launch-grant";
 
 export type launchGrant = {
   modId: string;
   modVersion: string;
-  capability: "treasury";
+  capability: typeof capabilityId.treasury;
   connectionId: string;
 };
 
@@ -14,7 +15,7 @@ export function decodeLaunchGrant(value: unknown, modId: string, modVersion: str
     if (
       grant?.modId === modId &&
       grant.modVersion === modVersion &&
-      grant.capability === "treasury" &&
+      grant.capability === capabilityId.treasury &&
       typeof grant.connectionId === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
         grant.connectionId,

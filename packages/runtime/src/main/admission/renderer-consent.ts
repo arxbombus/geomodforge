@@ -1,5 +1,8 @@
 import { type launchRow, type scope, scopeKey } from "../../shared/launch-record.js";
 
+const approvalFilename = "geomodforge-renderer-approvals.json";
+const temporarySuffix = ".tmp";
+
 export function rendererConsent(
   initial: readonly string[],
   save: (keys: readonly string[]) => void,
@@ -40,7 +43,7 @@ export function nativeConsent(
     show(options: confirmation): Promise<{ response: number }>;
   },
 ) {
-  const path = host.join(profile, "geomodforge-renderer-approvals.json");
+  const path = host.join(profile, approvalFilename);
   let keys: unknown;
   try {
     keys = JSON.parse(host.readText(path));
@@ -50,7 +53,7 @@ export function nativeConsent(
   const consent = rendererConsent(
     Array.isArray(keys) && keys.every((key) => typeof key === "string") ? keys : [],
     (next) => {
-      const temporary = `${path}.tmp`;
+      const temporary = `${path}${temporarySuffix}`;
       host.writeText(temporary, JSON.stringify(next));
       host.rename(temporary, path);
     },

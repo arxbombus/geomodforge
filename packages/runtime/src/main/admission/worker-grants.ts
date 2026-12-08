@@ -1,3 +1,4 @@
+import { capabilityId } from "@geomodforge/contracts";
 import type { inventoryRecord, nativeScript } from "../../shared/inventory-record.js";
 import { type launchGrant, launchGrantKey } from "../../shared/launch-grant.js";
 import type { scope } from "../../shared/launch-record.js";
@@ -25,7 +26,7 @@ export function workerSupplier(
       const grant: launchGrant = {
         modId: script.modId,
         modVersion: script.version,
-        capability: "treasury",
+        capability: capabilityId.treasury,
         connectionId,
       };
       records.push({

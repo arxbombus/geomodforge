@@ -1,3 +1,26 @@
+export const inventoryField = {
+  inventory: "inventory",
+  snapshot: "snapshot",
+  candidates: "candidates",
+  scripts: "scripts",
+  assets: "assets",
+  conflicts: "conflicts",
+  mode: "mode",
+  order: "order",
+  mods: "mods",
+  source: "source",
+} as const;
+
+export const inventoryOrigin = { local: "local", workshop: "workshop" } as const;
+
+export const inventoryStatus = { active: "active" } as const;
+
+export const inventoryMode = {
+  normal: "normal",
+  disabled: "disabled",
+  recovery: "recovery",
+} as const;
+
 export type manifest = {
   id: string;
   version: string;

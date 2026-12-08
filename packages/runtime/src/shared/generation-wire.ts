@@ -1,3 +1,4 @@
+import { rendererProtocol, rendererRoleRows, treasuryAvailability } from "@geomodforge/contracts";
 export const generationEvent = {
   publication: "publication",
   detached: "detached",
@@ -10,7 +11,12 @@ export const mountResult = {
   mountFailed: "mount-failed",
 } as const;
 
-export type rowStatus = "approval-required" | "admitted" | "refused";
+export const rowStatus = {
+  approvalRequired: "approval-required",
+  admitted: "admitted",
+  refused: "refused",
+} as const;
+export type rowStatus = (typeof rowStatus)[keyof typeof rowStatus];
 export type statusRow = {
   handle: string;
   id: string;
@@ -18,7 +24,12 @@ export type statusRow = {
   rowKey: string | null;
   status: rowStatus;
 };
-export type treasuryAccess = "not-declared" | "unavailable-on-build" | "granted";
+export const treasuryAccess = {
+  notDeclared: treasuryAvailability.notDeclared,
+  unavailableOnBuild: treasuryAvailability.unavailableOnBuild,
+  granted: "granted",
+} as const;
+export type treasuryAccess = (typeof treasuryAccess)[keyof typeof treasuryAccess];
 export type roleView = {
   handle: string;
   revision: number;
@@ -38,36 +49,38 @@ export type generationNotice =
 
 type candidate = [handle: string, pairing: string | null, revision: number, script: string];
 
+export const ipcOperation = {
+  list: "list",
+  view: "view",
+  subscribe: "subscribe",
+  unsubscribe: "unsubscribe",
+  approve: "approve",
+  withdraw: "withdraw",
+  pair: "pair",
+  detach: "detach",
+  claim: "claim",
+  retry: "retry",
+  mount: "mount",
+} as const;
+
 export type operations = {
-  list: { args: []; reply: readonly statusRow[] };
-  view: { args: [handle: string]; reply: roleView | null };
-  subscribe: { args: [handle: string]; reply: string };
-  unsubscribe: { args: [subscription: string]; reply: boolean };
-  approve: { args: [handle: string]; reply: boolean };
-  withdraw: { args: [handle: string]; reply: boolean };
-  pair: { args: [handle: string]; reply: boolean };
-  detach: { args: [handle: string]; reply: boolean };
-  claim: { args: candidate; reply: boolean };
-  retry: { args: candidate; reply: roleView | null };
-  mount: {
+  [ipcOperation.list]: { args: []; reply: readonly statusRow[] };
+  [ipcOperation.view]: { args: [handle: string]; reply: roleView | null };
+  [ipcOperation.subscribe]: { args: [handle: string]; reply: string };
+  [ipcOperation.unsubscribe]: { args: [subscription: string]; reply: boolean };
+  [ipcOperation.approve]: { args: [handle: string]; reply: boolean };
+  [ipcOperation.withdraw]: { args: [handle: string]; reply: boolean };
+  [ipcOperation.pair]: { args: [handle: string]; reply: boolean };
+  [ipcOperation.detach]: { args: [handle: string]; reply: boolean };
+  [ipcOperation.claim]: { args: candidate; reply: boolean };
+  [ipcOperation.retry]: { args: candidate; reply: roleView | null };
+  [ipcOperation.mount]: {
     args: [...candidate, result: (typeof mountResult)[keyof typeof mountResult]];
     reply: boolean;
   };
 };
 export type operation = keyof operations;
-export const operationNames = [
-  "list",
-  "view",
-  "subscribe",
-  "unsubscribe",
-  "approve",
-  "withdraw",
-  "pair",
-  "detach",
-  "claim",
-  "retry",
-  "mount",
-] as const satisfies readonly operation[];
+export const operationNames = Object.values(ipcOperation);
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -83,7 +96,7 @@ function revision(value: unknown): value is number {
 
 function roleUrl(value: unknown, path: string): boolean {
   if (typeof value !== "string") return false;
-  const prefix = "geomodforge://ui/";
+  const prefix = rendererProtocol.prefix;
   return (
     value.startsWith(prefix) &&
     value.endsWith(path) &&
@@ -97,11 +110,11 @@ function view(value: unknown): value is roleView {
     token(value.handle) &&
     revision(value.revision) &&
     (value.pairing === null || token(value.pairing)) &&
-    roleUrl(value.script, "/ui.js") &&
-    (value.style === undefined || roleUrl(value.style, "/styles.css")) &&
-    (value.treasury === "not-declared" ||
-      value.treasury === "unavailable-on-build" ||
-      value.treasury === "granted") &&
+    roleUrl(value.script, rendererRoleRows.script.suffix) &&
+    (value.style === undefined || roleUrl(value.style, rendererRoleRows.style.suffix)) &&
+    (value.treasury === treasuryAccess.notDeclared ||
+      value.treasury === treasuryAccess.unavailableOnBuild ||
+      value.treasury === treasuryAccess.granted) &&
     Array.isArray(value.unavailable) &&
     value.unavailable.every((cap) => typeof cap === "string")
   );
@@ -113,10 +126,11 @@ function status(value: unknown): value is statusRow {
     token(value.handle) &&
     typeof value.id === "string" &&
     typeof value.version === "string" &&
-    (typeof value.rowKey === "string" || (value.rowKey === null && value.status === "refused")) &&
-    (value.status === "approval-required" ||
-      value.status === "admitted" ||
-      value.status === "refused")
+    (typeof value.rowKey === "string" ||
+      (value.rowKey === null && value.status === rowStatus.refused)) &&
+    (value.status === rowStatus.approvalRequired ||
+      value.status === rowStatus.admitted ||
+      value.status === rowStatus.refused)
   );
 }
 
@@ -124,15 +138,15 @@ export function checkArgs<Name extends operation>(
   name: Name,
   args: unknown[],
 ): args is operations[Name]["args"] {
-  if (name === "list") return args.length === 0;
-  if (name === "claim" || name === "retry" || name === "mount")
+  if (name === ipcOperation.list) return args.length === 0;
+  if (name === ipcOperation.claim || name === ipcOperation.retry || name === ipcOperation.mount)
     return (
-      args.length === (name === "mount" ? 5 : 4) &&
+      args.length === (name === ipcOperation.mount ? 5 : 4) &&
       token(args[0]) &&
       (args[1] === null || token(args[1])) &&
       revision(args[2]) &&
-      roleUrl(args[3], "/ui.js") &&
-      (name !== "mount" ||
+      roleUrl(args[3], rendererRoleRows.script.suffix) &&
+      (name !== ipcOperation.mount ||
         args[4] === mountResult.applied ||
         args[4] === mountResult.stageRejected ||
         args[4] === mountResult.mountFailed)
@@ -145,12 +159,12 @@ export function checkReply<Name extends operation>(
   value: unknown,
 ): value is operations[Name]["reply"] {
   switch (name) {
-    case "list":
+    case ipcOperation.list:
       return Array.isArray(value) && value.every(status);
-    case "retry":
-    case "view":
+    case ipcOperation.retry:
+    case ipcOperation.view:
       return value === null || view(value);
-    case "subscribe":
+    case ipcOperation.subscribe:
       return token(value);
     default:
       return typeof value === "boolean";
@@ -175,10 +189,16 @@ export function checkNotice(
 }
 
 export const channel = "geomodforge:runtime:";
+export const noticeChannel = `${channel}notice`;
 export type hostBridge = {
-  [Name in Exclude<operation, "subscribe" | "unsubscribe">]: (
+  [Name in Exclude<operation, typeof ipcOperation.subscribe | typeof ipcOperation.unsubscribe>]: (
     ...args: operations[Name]["args"]
   ) => Promise<operations[Name]["reply"]>;
 } & {
-  subscribe(handle: string, receive: (notice: generationNotice) => void): Promise<() => void>;
+  [ipcOperation.subscribe](
+    handle: string,
+    receive: (notice: generationNotice) => void,
+  ): Promise<() => void>;
 };
+
+export const pageEvent = { hide: "pagehide", error: "error", abort: "abort" } as const;

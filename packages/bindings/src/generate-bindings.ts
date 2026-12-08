@@ -1,4 +1,13 @@
 import type { result } from "@geomodforge/contracts";
+import {
+  bindingCode as bindingFailure,
+  bindingGroupTag,
+  capabilityId,
+  diagnosticSeverity,
+  diagnosticStage,
+  pristineRole,
+  resultKind,
+} from "@geomodforge/contracts";
 import { resolveMappings } from "./discovery/resolve-mappings.js";
 import { type generatedBindings, packBindings } from "./emission/pack.js";
 import { availability } from "./emission/report.js";
@@ -34,18 +43,18 @@ export async function generateForTarget(
     selected.target.platform !== build.target.platform ||
     selected.target.arch !== build.target.arch ||
     inputs.asarHeaderSha256 !== header ||
-    !(["asar", "worker", "executable", "plist", "seal"] as const).every(
+    !Object.values(pristineRole).every(
       (role) =>
         selected.pristine[role]?.sizeBytes === build.pristine[role].sizeBytes &&
         selected.pristine[role]?.sha256 === build.pristine[role].sha256,
     )
   ) {
     return {
-      kind: "refused",
+      kind: resultKind.refused,
       diagnostic: {
-        code: "binding/target-mismatch",
-        severity: "error",
-        stage: "inspect",
+        code: bindingFailure.targetMismatch,
+        severity: diagnosticSeverity.error,
+        stage: diagnosticStage.inspect,
         message: "Inspect the selected build and its pristine fingerprints",
       },
     };
@@ -53,38 +62,40 @@ export async function generateForTarget(
 
   try {
     const observations = await read(inputs.bundleRoot, target);
-    const boot = resolveMappings("boot", target.boot, observations);
+    const boot = resolveMappings(bindingGroupTag.boot, target.boot, observations);
     const treasury = resolveMappings(
-      "treasury",
+      capabilityId.treasury,
       target.treasury,
       observations,
       boot.findings.length ? [] : boot.resolved.hooks,
     );
     const key = createBindingKey(build);
     return {
-      kind: "ok",
+      kind: resultKind.ok,
       diagnostics: [],
       value: {
         pack: packBindings(
           key,
           boot.findings.length ? undefined : boot.resolved,
-          treasury.findings.length ? undefined : treasury.resolved,
+          treasury.findings.length
+            ? undefined
+            : { ...treasury.resolved, workerLedger: target.workerLedger },
         ),
         report: {
           key,
           bootstrap: availability(boot.findings),
-          capabilities: { treasury: availability(treasury.findings) },
+          capabilities: { [capabilityId.treasury]: availability(treasury.findings) },
         },
       },
     };
   } catch (error) {
     const fault = error instanceof SourceFault ? error : undefined;
     return {
-      kind: "failed",
+      kind: resultKind.failed,
       diagnostic: {
-        code: fault?.code ?? "binding/source-unreadable",
-        severity: "error",
-        stage: "inspect",
+        code: fault?.code ?? bindingFailure.sourceUnreadable,
+        severity: diagnosticSeverity.error,
+        stage: diagnosticStage.inspect,
         message: `Inspect ${fault?.subject ?? "the selected bundle"} and repeat source verification`,
       },
     };

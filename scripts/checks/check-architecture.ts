@@ -11,7 +11,13 @@ import {
   type finding,
   type manifest,
 } from "./architecture-graph.ts";
-import { checkerParser, identifyOwner, libraryPrefix, type owner } from "./architecture-owners.ts";
+import {
+  checkerParser,
+  findingRule,
+  identifyOwner,
+  libraryPrefix,
+  type owner,
+} from "./architecture-owners.ts";
 
 const toolRoot = resolve(import.meta.dirname, "../..");
 const require = createRequire(import.meta.url);
@@ -227,7 +233,7 @@ export function scanArchitecture(
   try {
     parse = loadParser(lockSnapshot ?? readFileSync(join(toolRoot, "pnpm-lock.yaml"), "utf8"));
   } catch (error) {
-    report("pnpm-lock.yaml", 1, String(error), "toolchain");
+    report("pnpm-lock.yaml", 1, String(error), findingRule.toolchain);
     return { status: 1, findings };
   }
 
@@ -263,11 +269,11 @@ export function scanArchitecture(
       try {
         manifests.set(source.package, json<manifest>(join(root, path)));
       } catch (error) {
-        report(path, 1, String(error), "manifest");
+        report(path, 1, String(error), findingRule.manifest);
       }
     } else if (sourceSuffix.test(path) && statSync(join(root, path)).isFile()) {
       if (source) files.set(path, source);
-      else report(path, 1, path, "unowned");
+      else report(path, 1, path, findingRule.unowned);
     } else if (source?.kind === "test" && statSync(join(root, path)).isFile()) {
       files.set(path, source);
     }
@@ -297,7 +303,7 @@ export function scanArchitecture(
       try {
         configs.set(project, loadPaths(project, root));
       } catch (error) {
-        report(relative(root, project), 1, String(error), "config");
+        report(relative(root, project), 1, String(error), findingRule.config);
         configs.set(project, {});
       }
     }
@@ -305,7 +311,7 @@ export function scanArchitecture(
     const lineAt = (offset: number) => code.slice(0, offset).split("\n").length;
     const parsed = parse(path, code);
     for (const error of parsed.errors)
-      report(path, lineAt(error.labels[0]?.start ?? 0), error.message, "syntax");
+      report(path, lineAt(error.labels[0]?.start ?? 0), error.message, findingRule.syntax);
     if (parsed.errors.length) continue;
     for (const { offset, types } of typeDirectives(code, parsed.program)) {
       edges.push({
@@ -335,7 +341,7 @@ export function scanArchitecture(
       const line = lineAt(node.start);
       const spelling = reference.source?.value;
       if (reference.source?.type !== "Literal" || typeof spelling !== "string") {
-        report(path, line, "<computed>", "constructed-target");
+        report(path, line, "<computed>", findingRule.constructedTarget);
         continue;
       }
       const aliases = project ? aliasTargets(configs.get(project) ?? {}, spelling) : undefined;
@@ -364,9 +370,9 @@ export function scanArchitecture(
           typeOnly: reference.typeOnly,
         });
       } else if (isRelative) {
-        report(path, line, spelling, "unresolved-internal");
+        report(path, line, spelling, findingRule.unresolvedInternal);
       } else if (pkg || spelling.startsWith(libraryPrefix)) {
-        report(path, line, spelling, "foreign-private");
+        report(path, line, spelling, findingRule.foreignPrivate);
       } else {
         edges.push({
           path,

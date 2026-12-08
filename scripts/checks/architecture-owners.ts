@@ -1,3 +1,5 @@
+import { runtimeRealms } from "@geomodforge/contracts";
+
 type externalScope = {
   manifest: "own" | "root";
   development: boolean;
@@ -33,10 +35,11 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "contracts/version": ["model"],
   "contracts/session": ["model", "mod/identity", "read-record"],
   "contracts/read-record": ["model"],
-  "sdk/index": ["composition", "version", "project", "ui", "gameplay"],
+  "sdk/index": ["composition", "version", "project", "ui", "gameplay", "vocabulary"],
   "sdk/version": ["model"],
-  "sdk/gameplay": ["model"],
-  "sdk/project": ["model"],
+  "sdk/gameplay": ["model", "vocabulary"],
+  "sdk/project": ["model", "vocabulary"],
+  "sdk/vocabulary": ["model"],
   "sdk/ui": ["policy", "project", "gameplay"],
   "adapter/source": ["effect"],
   "cli/geomodforge": ["composition", "run-cli"],
@@ -102,7 +105,7 @@ const scriptGroups = {
 };
 
 export const libraryPrefix = "@geomodforge/";
-export const runtimeRealms = ["main", "preload", "renderer", "worker"] as const;
+
 const libraryExport = { import: "./dist/index.js", types: "./dist/index.d.ts" };
 const cliBin = { geomodforge: "./dist/geomodforge.js" };
 
@@ -308,3 +311,23 @@ export function identifyOwner(path: string): owner | undefined {
     ...(pkg === "repository" ? checkerAccess[group] : undefined),
   };
 }
+
+export const findingRule = {
+  host: "host",
+  foreignPrivate: "foreign-private",
+  workspaceDependency: "workspace-dependency",
+  group: "group",
+  privateConsumer: "private-consumer",
+  realm: "realm",
+  layer: "layer",
+  groupCycle: "group-cycle",
+  namedExports: "named-exports",
+  entry: "entry",
+  toolchain: "toolchain",
+  manifest: "manifest",
+  unowned: "unowned",
+  config: "config",
+  syntax: "syntax",
+  constructedTarget: "constructed-target",
+  unresolvedInternal: "unresolved-internal",
+} as const;

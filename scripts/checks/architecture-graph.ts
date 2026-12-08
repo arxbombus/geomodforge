@@ -1,4 +1,10 @@
-import { entrySpec, libraryPrefix, type owner, workspaceTargets } from "./architecture-owners.ts";
+import {
+  entrySpec,
+  findingRule,
+  libraryPrefix,
+  type owner,
+  workspaceTargets,
+} from "./architecture-owners.ts";
 
 export type finding = { path: string; line: number; target: string; rule: string };
 export type edge = {
@@ -19,6 +25,9 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
   if (source.package === "repository" && source.group === "selection") {
     return target.package === "contracts" && typeOnly;
   }
+  if (source.package === "repository" && source.group === "architecture-owners") {
+    return target.package === "contracts" && !typeOnly;
+  }
   if (source.kind === "consumer") return true;
   if (source.package === "runtime" && target.package === "bindings") {
     return source.kind === "test" && path.startsWith("packages/runtime/tests/package-contract/");
@@ -37,20 +46,20 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
 
 function directRules(edge: edge, manifests: ReadonlyMap<string, manifest>): string[] {
   const { source, target } = edge;
-  if (!target) return hostAllowed(edge, manifests) ? [] : ["host"];
+  if (!target) return hostAllowed(edge, manifests) ? [] : [findingRule.host];
   if (target.package === "runtime" && target.group === "build/linkage") {
     return edge.path === "scripts/build-runtime.ts" ||
       source.group === "build/linkage" ||
       (edge.path === "packages/runtime/tests/page-generation.test.ts" &&
         edge.targetPath === "packages/runtime/build/linkage/linkage.ts")
       ? []
-      : ["foreign-private"];
+      : [findingRule.foreignPrivate];
   }
   if (edge.targetPath === "scripts/test-support/platform-gates.ts" && source.kind === "test") {
     return [];
   }
   if (target.package !== source.package) {
-    if (!edge.canonical || target.kind !== "source") return ["foreign-private"];
+    if (!edge.canonical || target.kind !== "source") return [findingRule.foreignPrivate];
     const hasDeclaration = declared(
       manifests.get(source.package),
       externalName(edge.spelling),
@@ -58,28 +67,29 @@ function directRules(edge: edge, manifests: ReadonlyMap<string, manifest>): stri
     );
     return hasDeclaration && allowsWorkspace(source, target, edge.typeOnly, edge.path)
       ? []
-      : ["workspace-dependency"];
+      : [findingRule.workspaceDependency];
   }
   if (source.kind === "test") {
-    if (source.package === "repository" && !source.targets.includes(target.group)) return ["group"];
+    if (source.package === "repository" && !source.targets.includes(target.group))
+      return [findingRule.group];
     return [];
   }
-  if (target.kind === "test" || target.kind === "metadata") return ["private-consumer"];
+  if (target.kind === "test" || target.kind === "metadata") return [findingRule.privateConsumer];
   if (source.kind === "consumer") return [];
   const rules: string[] = [];
-  if (target.realm && target.realm !== source.realm) rules.push("realm");
+  if (target.realm && target.realm !== source.realm) rules.push(findingRule.realm);
   if (
     rank[target.layer] > rank[source.layer] ||
     (rank[source.layer] === 1 && rank[target.layer] === 1 && source.layer !== target.layer)
   )
-    rules.push("layer");
+    rules.push(findingRule.layer);
   const group =
     source.group === "session" &&
     target.group === "mod" &&
     /\/mod\/identity\.ts$/.test(edge.targetPath ?? "")
       ? "mod/identity"
       : target.group;
-  if (group !== source.group && !source.targets.includes(group)) rules.push("group");
+  if (group !== source.group && !source.targets.includes(group)) rules.push(findingRule.group);
   return rules;
 }
 
@@ -120,7 +130,7 @@ export function evaluateGraph(
         path: edge.path,
         line: edge.line,
         target: edge.spelling,
-        rule: "group-cycle",
+        rule: findingRule.groupCycle,
       });
     }
   }
@@ -209,7 +219,7 @@ export function evaluateSourceExport(
   kind: "default" | "star" | undefined,
 ): finding | undefined {
   if (kind && source.kind === "source" && source.package !== "repository") {
-    return { path, line, target: "export", rule: "named-exports" };
+    return { path, line, target: "export", rule: findingRule.namedExports };
   }
 }
 
@@ -234,7 +244,8 @@ export function evaluateManifests(
   for (const [pkg, metadata] of manifests) {
     if (pkg === "repository" || pkg.startsWith("examples/")) continue;
     const path = `packages/${pkg}/package.json`;
-    const report = (target: string) => findings.push({ path, line: 1, target, rule: "entry" });
+    const report = (target: string) =>
+      findings.push({ path, line: 1, target, rule: findingRule.entry });
     if (metadata.name) workspace.set(metadata.name, pkg);
     if (metadata.name !== `${libraryPrefix}${pkg}`) report("name");
     const spec = entrySpec(pkg);
@@ -283,7 +294,7 @@ export function evaluateManifests(
           path: `packages/${pkg}/package.json`,
           line: 1,
           target,
-          rule: "workspace-dependency",
+          rule: findingRule.workspaceDependency,
         });
       }
     }

@@ -1,4 +1,12 @@
+import {
+  type mainApi,
+  mainHookApi,
+  mainLaunchApi,
+  type mainResponseApi,
+  realmId,
+} from "@geomodforge/contracts";
 import { labelFor } from "../shared/build-label.js";
+import { rowStatus } from "../shared/generation-wire.js";
 import { ordinaryRecords } from "../shared/inventory-record.js";
 import { decideLaunch } from "./admission/launch.js";
 import type { nativeConsent } from "./admission/renderer-consent.js";
@@ -9,7 +17,7 @@ import { resourceHost } from "./resource-host/resource-host.js";
 
 export { nativeConsent } from "./admission/renderer-consent.js";
 
-export const label = labelFor("main");
+export const label = labelFor(realmId.main);
 
 type environment = Omit<Parameters<typeof decideLaunch>[1], "approved" | "newHandle"> &
   Omit<Parameters<typeof resourceHost>[1], "persist" | "withdraw" | "confirm"> & {
@@ -28,14 +36,19 @@ export async function start(host: nativeHost, environment: environment) {
     host.snapshot,
     new Set(
       decision.rows
-        .filter(({ public: row }) => row.status !== "admitted")
+        .filter(({ public: row }) => row.status !== rowStatus.admitted)
         .map(({ public: row }) => row.id),
     ),
   );
   return {
-    ordinary: decision.ordinary,
-    supply: workerSupplier(inventory, decision.eligible, consent.approved, environment.newId),
-    resources: resourceHost(decision.rows, {
+    [mainLaunchApi.ordinary]: decision.ordinary,
+    [mainLaunchApi.supply]: workerSupplier(
+      inventory,
+      decision.eligible,
+      consent.approved,
+      environment.newId,
+    ),
+    [mainLaunchApi.resources]: resourceHost(decision.rows, {
       ...environment,
       confirm: consent.confirm,
       persist: consent.update,
@@ -59,3 +72,15 @@ export function ordinaryScripts(host: nativeHost) {
 
 export { pairingFeed } from "./resource-host/pairing-feed.js";
 export { bindWindow } from "./resource-host/window.js";
+
+export type mainApiContract = Pick<typeof import("./entry.js"), mainApi>;
+export type mainHookContract = Pick<
+  Awaited<ReturnType<typeof start>> & {
+    [mainHookApi.bind]: mainApiContract[typeof mainApi.bindWindow];
+  },
+  mainHookApi
+>;
+export type mainResponseContract = Pick<
+  NonNullable<Parameters<Parameters<mainHookContract[typeof mainHookApi.bind]>[4]>[0]>,
+  mainResponseApi
+>;

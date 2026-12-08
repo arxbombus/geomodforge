@@ -1,10 +1,18 @@
-import { rendererLinkage } from "@geomodforge/contracts";
+import { readFile } from "node:fs/promises";
+import {
+  rendererLinkage,
+  treasuryCommand,
+  treasuryFacet,
+  treasuryIssuedOptions,
+  treasuryOperation,
+} from "@geomodforge/contracts";
 import { browserExports } from "./browser-exports.ts";
 
-const commands = [
-  { name: "geomodforge_treasury_read", rules: false, operation: "read" },
-  { name: "geomodforge_treasury_credit", rules: true, operation: "credit" },
-] as const;
+const commands = Object.values(treasuryOperation).map((operation) => ({
+  operation,
+  name: treasuryCommand[operation],
+  rules: treasuryIssuedOptions[operation].rules,
+}));
 
 function workerRecipe(nativeRecords: readonly (readonly string[])[]) {
   const reserved = new Set<string>();
@@ -23,10 +31,10 @@ function workerRecipe(nativeRecords: readonly (readonly string[])[]) {
   }
   return [
     '"use strict";',
-    "if (geo.geomodforgeTreasury) {",
+    `if (geo.${treasuryFacet}) {`,
     ...commands.map(
       ({ name, rules, operation }) =>
-        `  geo.command("${name}", { rules: ${rules} }, (args) => geo.geomodforgeTreasury.${operation}(args));`,
+        `  geo.command("${name}", { rules: ${rules} }, (args) => geo.${treasuryFacet}.${operation}(args));`,
     ),
     "}",
     "",
@@ -38,18 +46,28 @@ export async function createLinkage(
   nativeRecords: readonly (readonly string[])[],
 ) {
   const worker = workerRecipe(nativeRecords);
-  const pins = { plugin: "3.0.1", compiler: "2.0.3", solid: "2.0.4", web: "2.0.4" };
+  const [project, runtime] = await Promise.all(
+    ["../../../../package.json", "../../package.json"].map(async (path) =>
+      JSON.parse(await readFile(new URL(path, import.meta.url), "utf8")),
+    ),
+  );
+  const pins = {
+    plugin: project.devDependencies["@solidjs/vite-plugin"],
+    compiler: project.devDependencies["@solidjs/compiler"],
+    solid: runtime.dependencies[rendererLinkage.specifiers.solid],
+    web: runtime.dependencies[rendererLinkage.specifiers.web],
+  };
   const browser = await browserExports(pins);
   const manifest = {
-    version: 1,
-    wrapper: `globalThis.${rendererLinkage.broker}(document.currentScript, factory)`,
-    broker: rendererLinkage.broker,
-    roles: rendererLinkage.roles,
-    runtimeRange,
-    pins,
-    imports: browser.imports,
-    reservedCommands: commands.map(({ name }) => name),
+    [rendererLinkage.fields.version]: rendererLinkage.version,
+    [rendererLinkage.fields.wrapper]:
+      `globalThis.${rendererLinkage.broker}(document.currentScript, factory)`,
+    [rendererLinkage.fields.broker]: rendererLinkage.broker,
+    [rendererLinkage.fields.roles]: rendererLinkage.roles,
+    [rendererLinkage.fields.runtimeRange]: runtimeRange,
+    [rendererLinkage.fields.pins]: pins,
+    [rendererLinkage.fields.imports]: browser.imports,
+    [rendererLinkage.fields.reservedCommands]: commands.map(({ name }) => name),
   };
-  const names = Object.fromEntries(commands.map(({ operation, name }) => [operation, name]));
-  return { worker, manifest, names, rendererEntry: browser.entry, rendererPlugin: browser.plugin };
+  return { worker, manifest, rendererPlugin: browser.plugin };
 }

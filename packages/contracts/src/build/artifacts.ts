@@ -1,4 +1,5 @@
 import type { diagnostic } from "../diagnostics/diagnostic.js";
+import { capabilityId } from "./capability-ids.js";
 import type { gameBuildKey } from "./identity.js";
 
 export type bindingKey = {
@@ -7,19 +8,25 @@ export type bindingKey = {
   bindingSchemaVersion: 1;
 };
 export type buildAvailability =
-  | { kind: "available" }
-  | { kind: "unavailable"; diagnostic: diagnostic<`binding/${string}`> };
+  | { kind: typeof availabilityKind.available }
+  | { kind: typeof availabilityKind.unavailable; diagnostic: diagnostic<`binding/${string}`> };
 export type bindingReport = {
   key: bindingKey;
   bootstrap: buildAvailability;
-  capabilities: { treasury: buildAvailability };
+  capabilities: { [capabilityId.treasury]: buildAvailability };
 };
 export type bindingPack<Group> = {
   key: bindingKey;
   boot?: Group;
-  capabilities: { treasury?: Group };
+  capabilities: { [capabilityId.treasury]?: Group };
 };
-export const runtimeRealms = ["main", "preload", "renderer", "worker"] as const;
+export const realmId = {
+  main: "main",
+  preload: "preload",
+  renderer: "renderer",
+  worker: "worker",
+} as const;
+export const runtimeRealms = Object.values(realmId);
 export type runtimeRealm = (typeof runtimeRealms)[number];
 export type realmOutputLabel = { key: bindingKey; realm: runtimeRealm };
 export type releaseIdentity = {
@@ -28,3 +35,72 @@ export type releaseIdentity = {
   runtimeVersion: string;
   implementedSdkVersion: string;
 };
+
+export const mainApi = {
+  start: "start",
+  nativeConsent: "nativeConsent",
+  pairingFeed: "pairingFeed",
+  bindWindow: "bindWindow",
+  ordinaryScripts: "ordinaryScripts",
+} as const;
+export type mainApi = (typeof mainApi)[keyof typeof mainApi];
+export const mainLaunchApi = {
+  resources: "resources",
+  supply: "supply",
+  ordinary: "ordinary",
+} as const;
+export type mainLaunchApi = (typeof mainLaunchApi)[keyof typeof mainLaunchApi];
+export const mainHookApi = {
+  resources: mainLaunchApi.resources,
+  bind: "bind",
+  supply: mainLaunchApi.supply,
+} as const;
+export type mainHookApi = (typeof mainHookApi)[keyof typeof mainHookApi];
+export const mainResponseApi = { bytes: "bytes", headers: "headers" } as const;
+export type mainResponseApi = (typeof mainResponseApi)[keyof typeof mainResponseApi];
+export const preloadApi = {
+  install: "install",
+} as const;
+export type preloadApi = (typeof preloadApi)[keyof typeof preloadApi];
+export const rendererApi = {
+  connect: "connect",
+  manager: "manager",
+  promote: "promote",
+} as const;
+export type rendererApi = (typeof rendererApi)[keyof typeof rendererApi];
+export const rendererManagerApi = {
+  render: "render",
+  close: "close",
+} as const;
+export type rendererManagerApi = (typeof rendererManagerApi)[keyof typeof rendererManagerApi];
+export const workerApi = {
+  boot: "boot",
+  enroll: "enroll",
+  treasuryApi: "treasuryApi",
+  preflight: "preflight",
+  invoke: "invoke",
+  status: "status",
+} as const;
+export type workerApi = (typeof workerApi)[keyof typeof workerApi];
+export const workerPreflightApi = { reply: "reply", call: "call" } as const;
+export type workerPreflightApi = (typeof workerPreflightApi)[keyof typeof workerPreflightApi];
+export const runtimeGlobalPrefix = "__geomodforge_" as const;
+export const runtimeBuildDefine = "runtimeBuildKey" as const;
+export const gamePageGlobal = "__geomodforgeGamePage" as const;
+export const workerBootSuffix = "Boot" as const;
+
+export const bindingArtifact = {
+  pack: "binding-pack.json",
+  report: "binding-report.json",
+  realmScript: ".iife.js",
+  realmData: ".json",
+} as const;
+
+export const availabilityKind = {
+  available: "available",
+  unavailable: "unavailable",
+} as const;
+
+export const bindingGroupTag = {
+  boot: "boot",
+} as const;

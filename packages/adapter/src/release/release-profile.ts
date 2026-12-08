@@ -1,3 +1,7 @@
+import type { gameArch, gamePlatform } from "@geomodforge/contracts";
+import { asarBasename, macMember } from "@geomodforge/contracts";
+import { asarAlgorithm } from "./binding-sources.ts";
+
 type fileFingerprint = {
   path: string;
   sizeBytes: number;
@@ -7,8 +11,8 @@ type fileFingerprint = {
 export type releaseProfile = {
   adapter: { id: string; version: number };
   gameVersion: string;
-  platform: "win32" | "darwin";
-  arch: "x64" | "arm64";
+  platform: "win32" | typeof gamePlatform.macOS;
+  arch: "x64" | typeof gameArch.arm64;
   steam: {
     appId: string;
     buildId: string;
@@ -28,7 +32,7 @@ export type releaseProfile = {
     resourceName: string;
     languageId: number;
     archivePath: string;
-    algorithm: "SHA256";
+    algorithm: typeof asarAlgorithm.sha256;
     value: string;
   };
   embeddedVersions: {
@@ -59,13 +63,13 @@ export const supportedRelease = {
     sha256: "d4e469d7760a67d567ddcd44871ada8c16bac317ccce0ed8807089a12ef47b0d",
   },
   asar: {
-    path: "resources/app.asar",
+    path: `resources/${asarBasename}`,
     sizeBytes: 3913000359,
     sha256: "c6bd52d19836643c27fc5ba644751fc3ed8c1dffa331d0c2caf46f7441fbcb60",
     headerJsonSha256: "aed271a2cf3c1cd585aa9fc597c8e7f1dc721a46feb0b17825ad59742fd74fb4",
   },
   looseWorker: {
-    path: "resources/app.asar.unpacked/renderer/simulation-worker.bundle.js",
+    path: `resources/${asarBasename}.unpacked/${macMember.worker}`,
     sizeBytes: 21630124,
     sha256: "d9025bbe8d48a6600d1fd2c1bcb6e90f6e2fdf9055282cb46d947089d49391da",
   },
@@ -73,8 +77,8 @@ export const supportedRelease = {
     resourceType: "INTEGRITY",
     resourceName: "ELECTRONASAR",
     languageId: 1033,
-    archivePath: "resources\\app.asar",
-    algorithm: "SHA256",
+    archivePath: `resources\\${asarBasename}`,
+    algorithm: asarAlgorithm.sha256,
     value: "aed271a2cf3c1cd585aa9fc597c8e7f1dc721a46feb0b17825ad59742fd74fb4",
   },
   embeddedVersions: { electron: "42.11.18", chromium: "148.0.7778.280", node: "24.19.0" },

@@ -1,9 +1,9 @@
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { readWorker, sha256 } from "../release/binding-sources.ts";
+import { asarAlgorithm, asarMember, readWorker, sha256 } from "../release/binding-sources.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
-import { workerEntryPath } from "../release/worker-entry.ts";
+import { stagedWorkerName, workerEntryPath } from "../release/worker-entry.ts";
 import {
   checkValue,
   detail,
@@ -26,8 +26,7 @@ const blockSize = 4 * 1024 * 1024;
 
 export async function stageLooseWorker(target: checkedTarget, stageDir: stageDirectory) {
   const { worker, workerSnapshot, profile } = target;
-  const name = "simulation-worker.bundle.js";
-  const stagedPath = join(stageDir.path, name);
+  const stagedPath = join(stageDir.path, stagedWorkerName);
   let operation = "open locked worker";
   let path = worker;
   const closeFailures: rawFileDiagnostic[] = [];
@@ -115,7 +114,7 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
     if (checked !== true) return checked || changed();
     operation = "create stage file";
     path = stagedPath;
-    const writer = await stageDir.openStageFile(name);
+    const writer = await stageDir.openStageFile(stagedWorkerName);
     operation = "write stage file";
     let written: BigIntStats;
     try {
@@ -139,7 +138,12 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
     operation = "verify stage file";
     await stageDir.verifyDirectory();
     const verifier = await open(stagedPath, "r");
-    let integrity: { algorithm: "SHA256"; hash: string; blockSize: number; blocks: string[] };
+    let integrity: {
+      algorithm: typeof asarAlgorithm.sha256;
+      hash: string;
+      blockSize: number;
+      blocks: string[];
+    };
     try {
       const before = await verifier.stat({ bigint: true });
       if (!before.isFile() || written.dev !== before.dev || written.ino !== before.ino) {
@@ -159,7 +163,12 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
       for (let offset = 0; offset < bytes.length; offset += blockSize) {
         blocks.push(sha256(bytes.subarray(offset, offset + blockSize)));
       }
-      integrity = { algorithm: "SHA256", hash, blockSize, blocks };
+      integrity = {
+        [asarMember.algorithm]: asarAlgorithm.sha256,
+        [asarMember.hash]: hash,
+        [asarMember.blockSize]: blockSize,
+        [asarMember.blocks]: blocks,
+      };
       if (
         !sameFileSnapshot(before, await verifier.stat({ bigint: true })) ||
         !sameFileSnapshot(before, await lstat(stagedPath, { bigint: true }))

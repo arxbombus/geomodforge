@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPackageWithOptions, getRawHeader } from "@electron/asar";
 import type { gameBuildKey } from "@geomodforge/contracts";
+import { macWorkerLedger } from "../src/targets/macos/worker-ledger.js";
 import type { bindingTarget, selector } from "../src/targets/target.js";
 
 const helperNames = [
@@ -95,7 +96,13 @@ export async function fixture(
     };
     const header = digest(getRawHeader(asarPath).headerString);
     await run({
-      target: { build, header, boot: [boot, workerHook], treasury: [treasury] },
+      target: {
+        build,
+        header,
+        boot: [boot, workerHook],
+        treasury: [treasury],
+        workerLedger: macWorkerLedger,
+      },
       inputs: { build, asarHeaderSha256: header, bundleRoot },
       asarPath,
       helperPath: join(`${asarPath}.unpacked`, "electron/simulation-process.js"),

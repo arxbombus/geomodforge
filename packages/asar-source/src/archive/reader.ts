@@ -3,6 +3,22 @@ import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { TextDecoder } from "node:util";
 
+export const asarKind = { packed: "packed", unpacked: "unpacked", link: "link" } as const;
+export type asarKind = (typeof asarKind)[keyof typeof asarKind];
+export const asarAlgorithm = { sha256: "SHA256" } as const;
+export const asarMember = {
+  files: "files",
+  link: "link",
+  unpacked: "unpacked",
+  size: "size",
+  offset: "offset",
+  integrity: "integrity",
+  algorithm: "algorithm",
+  hash: "hash",
+  blockSize: "blockSize",
+  blocks: "blocks",
+} as const;
+
 type AsarEntry = {
   link?: string;
   files?: Record<string, AsarEntry>;
@@ -16,7 +32,7 @@ function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export type AsarMember = { path: string; kind: "packed" | "unpacked" | "link" };
+export type AsarMember = { path: string; kind: asarKind };
 
 /**
  * First invalid member found while validating the whole header. `checkPacked` applies the
@@ -92,10 +108,20 @@ function pick<T extends object>(value: T, keys: ReadonlyArray<keyof T>): T {
 
 /** Detached copy of an entry's own metadata, without recursing into unrelated values. */
 function detach(entry: AsarEntry): AsarEntry {
-  const copy = pick(entry, ["link", "size", "offset", "unpacked"]);
-  const { integrity } = entry;
+  const copy = pick(entry, [
+    asarMember.link,
+    asarMember.size,
+    asarMember.offset,
+    asarMember.unpacked,
+  ]);
+  const { [asarMember.integrity]: integrity } = entry;
   if (isRecord(integrity)) {
-    copy.integrity = pick(integrity, ["algorithm", "hash", "blockSize", "blocks"]);
+    copy.integrity = pick(integrity, [
+      asarMember.algorithm,
+      asarMember.hash,
+      asarMember.blockSize,
+      asarMember.blocks,
+    ]);
     if (Array.isArray(copy.integrity.blocks)) copy.integrity.blocks = [...copy.integrity.blocks];
   }
   return copy;
@@ -104,7 +130,11 @@ function detach(entry: AsarEntry): AsarEntry {
 /** Header-only lookup of a packed member's payload range, relative to the data start. */
 function locatePacked(header: unknown, available: number, path: string, maxBytes: number) {
   const entry = entryAt(header as AsarEntry, path);
-  const { offset, size: length, unpacked } = entry;
+  const {
+    [asarMember.offset]: offset,
+    [asarMember.size]: length,
+    [asarMember.unpacked]: unpacked,
+  } = entry;
   if (
     (unpacked !== undefined && unpacked !== false) ||
     typeof offset !== "string" ||
@@ -159,7 +189,13 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
     )
       fail(path, `invalid ASAR component ${name}`);
     if (!isRecord(value)) fail(path, `invalid ASAR entry ${path}`);
-    const { files, link, size: length, offset, unpacked } = value;
+    const {
+      [asarMember.files]: files,
+      [asarMember.link]: link,
+      [asarMember.size]: length,
+      [asarMember.offset]: offset,
+      [asarMember.unpacked]: unpacked,
+    } = value;
     if (files !== undefined || name === undefined) {
       if (!isRecord(files) || link !== undefined || length !== undefined || offset !== undefined)
         fail(path, `invalid ASAR directory ${path}`);
@@ -178,7 +214,7 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
         (unpacked !== undefined && typeof unpacked !== "boolean")
       )
         fail(path, `invalid ASAR link ${path}`);
-      inventory.push({ path, kind: "link" });
+      inventory.push({ path, kind: asarKind.link });
       return;
     }
     if (
@@ -190,7 +226,7 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
       fail(path, `invalid packed ASAR entry ${path}`);
     if (unpacked) {
       if (offset !== undefined) fail(path, `invalid ASAR entry ${path}`);
-      inventory.push({ path, kind: "unpacked" });
+      inventory.push({ path, kind: asarKind.unpacked });
       return;
     }
     if (typeof offset !== "string" || !/^\d+$/.test(offset))
@@ -198,7 +234,7 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
     const relative = Number(offset);
     if (!Number.isSafeInteger(relative) || relative > available || length > available - relative)
       fail(path, `out-of-file ASAR entry ${path}`);
-    inventory.push({ path, kind: "packed" });
+    inventory.push({ path, kind: asarKind.packed });
   }
   function validate() {
     const pending: Pending[] = [{ value: header, path: "" }];
@@ -239,7 +275,7 @@ export async function readCheckedPacked(
 ) {
   const bytes = await archive.readPacked(path, maxBytes);
   const { integrity } = archive.entryAt(path);
-  check("SHA256", integrity?.algorithm ?? "", `ASAR integrity algorithm for ${path}`);
+  check(asarAlgorithm.sha256, integrity?.algorithm ?? "", `ASAR integrity algorithm for ${path}`);
   check(integrity?.hash ?? "", sha256(bytes), `ASAR integrity hash for ${path}`);
   return bytes;
 }

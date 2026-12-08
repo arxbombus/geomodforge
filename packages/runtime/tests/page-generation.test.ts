@@ -56,7 +56,7 @@ async function bundle(
 }
 
 beforeAll(async () => {
-  const { manifest, rendererEntry, rendererPlugin } = await createLinkage("1.0.0", []);
+  const { manifest, rendererPlugin } = await createLinkage("1.0.0", []);
   linkedImports = manifest.imports;
   [harness, compiled] = await Promise.all([
     bundle(
@@ -65,7 +65,7 @@ beforeAll(async () => {
       import { classicScript } from ${JSON.stringify(loader)};
       import { loadPage } from ${JSON.stringify(pageLoader)};
       import { generationMount } from ${JSON.stringify(generation)};
-      import { hostImports } from ${JSON.stringify(rendererEntry)};
+      import { hostImports } from ${JSON.stringify(resolve("packages/runtime/src/renderer/generation-loader/solid-imports.ts"))};
       const load = classicScript(window, hostImports);
       globalThis.stage = (view, signal) => loadPage(document.body, view, load, {}, signal);
       globalThis.controller = (bridge, showRetry) =>

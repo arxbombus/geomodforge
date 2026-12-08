@@ -1,7 +1,17 @@
+import { rendererManagerApi } from "@geomodforge/contracts";
+import { rowStatus } from "../../shared/generation-wire.js";
+import { inventoryField, inventoryOrigin } from "../../shared/inventory-record.js";
 import type { managerActions } from "./manager-actions.js";
 
+const managerClass = { button: "k", tool: "mods-tool" } as const;
+
 type actions = Awaited<ReturnType<typeof managerActions>>;
-type selection = { id: string; rowKey: string; version: string; source: { kind: string } };
+type selection = {
+  id: string;
+  rowKey: string;
+  version: string;
+  [inventoryField.source]: { kind: string };
+};
 
 export function managerPanel(
   list: () => Promise<actions>,
@@ -38,7 +48,7 @@ export function managerPanel(
 
   async function render(outlet: HTMLElement, selected: selection | undefined) {
     const ticket = ++sequence;
-    if (selected?.source.kind !== "local") {
+    if (selected?.[inventoryField.source].kind !== inventoryOrigin.local) {
       close();
       return;
     }
@@ -63,7 +73,7 @@ export function managerPanel(
       active?.root.parentElement !== outlet
     )
       release();
-    if (!row || row.status === "refused") {
+    if (!row || row.status === rowStatus.refused) {
       release();
       return;
     }
@@ -71,8 +81,8 @@ export function managerPanel(
 
     const root = outlet.ownerDocument.createElement("section");
     const button = outlet.ownerDocument.createElement("button");
-    const admitted = row.status === "admitted";
-    button.className = "k mods-tool";
+    const admitted = row.status === rowStatus.admitted;
+    button.className = `${managerClass.button} ${managerClass.tool}`;
     button.type = "button";
     button.textContent = admitted
       ? "Withdraw Geo ModForge page approval"
@@ -140,5 +150,5 @@ export function managerPanel(
     }
   }
 
-  return { render, close };
+  return { [rendererManagerApi.render]: render, [rendererManagerApi.close]: close };
 }

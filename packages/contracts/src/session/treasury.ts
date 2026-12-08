@@ -1,23 +1,69 @@
 import { readRecord } from "../read-record.js";
 import type { modSessionKey } from "./identity.js";
 
-type outcome<T, R> = { kind: "ok"; value: T } | { kind: "issue"; reason: R };
-const commonReasons = ["unavailable", "session-ended"] as const;
+export const treasuryCommand = {
+  read: "geomodforge_treasury_read",
+  credit: "geomodforge_treasury_credit",
+} as const;
+export const treasuryOperation = { read: "read", credit: "credit" } as const;
+export const treasuryIssuedOptions = {
+  [treasuryOperation.read]: { rules: false },
+  [treasuryOperation.credit]: { rules: true },
+} as const;
+
+export const treasuryAccount = {
+  normal: { debit: "debit", credit: "credit" },
+  ownerType: { sovereign: "sovereign" },
+  kind: { cash: "cash", revenue: "revenue", funding: "funding" },
+} as const;
+export type treasuryAccount = {
+  [Key in keyof typeof treasuryAccount]: (typeof treasuryAccount)[Key][keyof (typeof treasuryAccount)[Key]];
+};
+
+export const treasuryFacet = "geomodforgeTreasury" as const;
+
+export const treasuryOutcome = {
+  ok: "ok",
+  issue: "issue",
+  unavailable: "unavailable",
+  sessionEnded: "session-ended",
+  readFailed: "read-failed",
+  invalidAmount: "invalid-amount",
+  creditRejected: "credit-rejected",
+  outcomeUnknown: "outcome-unknown",
+} as const;
+
+type outcome<T, R> =
+  | { kind: typeof treasuryOutcome.ok; value: T }
+  | { kind: typeof treasuryOutcome.issue; reason: R };
+const commonReasons = [treasuryOutcome.unavailable, treasuryOutcome.sessionEnded] as const;
 type commonReason = (typeof commonReasons)[number];
 
 function isCommonReason(value: unknown): value is commonReason {
   return commonReasons.some((reason) => reason === value);
 }
-export type readOutcome = outcome<{ balanceBn: number }, commonReason | "read-failed">;
+export type readOutcome = outcome<
+  { balanceBn: number },
+  commonReason | typeof treasuryOutcome.readFailed
+>;
 export type creditOutcome = outcome<
   { beforeBn: number; afterBn: number },
-  commonReason | "invalid-amount" | "credit-rejected" | "outcome-unknown"
+  | commonReason
+  | typeof treasuryOutcome.invalidAmount
+  | typeof treasuryOutcome.creditRejected
+  | typeof treasuryOutcome.outcomeUnknown
 >;
 type envelope = { owner: modSessionKey; requestId: string };
 export type treasuryRequest = envelope &
-  ({ operation: "read" } | { operation: "credit"; amountBn: number });
+  (
+    | { operation: typeof treasuryOperation.read }
+    | { operation: typeof treasuryOperation.credit; amountBn: number }
+  );
 export type treasuryReply = envelope &
-  ({ operation: "read"; outcome: readOutcome } | { operation: "credit"; outcome: creditOutcome });
+  (
+    | { operation: typeof treasuryOperation.read; outcome: readOutcome }
+    | { operation: typeof treasuryOperation.credit; outcome: creditOutcome }
+  );
 
 function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
@@ -54,9 +100,10 @@ export function decodeTreasuryRequest(input: unknown): treasuryRequest | undefin
   if (!record || "outcome" in record) return undefined;
   const base = decodeEnvelope(record);
   if (!base) return undefined;
-  if (record.operation === "read" && !("amountBn" in record)) return { ...base, operation: "read" };
-  if (record.operation === "credit" && finite(record.amountBn))
-    return { ...base, operation: "credit", amountBn: record.amountBn };
+  if (record.operation === treasuryOperation.read && !("amountBn" in record))
+    return { ...base, operation: treasuryOperation.read };
+  if (record.operation === treasuryOperation.credit && finite(record.amountBn))
+    return { ...base, operation: treasuryOperation.credit, amountBn: record.amountBn };
   return undefined;
 }
 
@@ -67,33 +114,40 @@ export function decodeTreasuryReply(input: unknown): treasuryReply | undefined {
   const outcome = readRecord(record.outcome);
   if (!base || !outcome) return undefined;
   const { operation } = record;
-  if (outcome.kind === "issue" && !("value" in outcome)) {
+  if (outcome.kind === treasuryOutcome.issue && !("value" in outcome)) {
     const { reason } = outcome;
-    if (operation === "read" && (isCommonReason(reason) || reason === "read-failed")) {
-      return { ...base, operation, outcome: { kind: "issue", reason } };
+    if (
+      operation === treasuryOperation.read &&
+      (isCommonReason(reason) || reason === treasuryOutcome.readFailed)
+    ) {
+      return { ...base, operation, outcome: { kind: treasuryOutcome.issue, reason } };
     }
     if (
-      operation === "credit" &&
+      operation === treasuryOperation.credit &&
       (isCommonReason(reason) ||
-        reason === "invalid-amount" ||
-        reason === "credit-rejected" ||
-        reason === "outcome-unknown")
+        reason === treasuryOutcome.invalidAmount ||
+        reason === treasuryOutcome.creditRejected ||
+        reason === treasuryOutcome.outcomeUnknown)
     ) {
-      return { ...base, operation, outcome: { kind: "issue", reason } };
+      return { ...base, operation, outcome: { kind: treasuryOutcome.issue, reason } };
     }
   }
-  if (outcome.kind !== "ok" || "reason" in outcome) return undefined;
+  if (outcome.kind !== treasuryOutcome.ok || "reason" in outcome) return undefined;
   const value = readRecord(outcome.value);
   if (!value) return undefined;
   if (
-    operation === "read" &&
+    operation === treasuryOperation.read &&
     finite(value.balanceBn) &&
     !("beforeBn" in value || "afterBn" in value)
   ) {
-    return { ...base, operation, outcome: { kind: "ok", value: { balanceBn: value.balanceBn } } };
+    return {
+      ...base,
+      operation,
+      outcome: { kind: treasuryOutcome.ok, value: { balanceBn: value.balanceBn } },
+    };
   }
   if (
-    operation === "credit" &&
+    operation === treasuryOperation.credit &&
     finite(value.beforeBn) &&
     finite(value.afterBn) &&
     !("balanceBn" in value)
@@ -101,8 +155,18 @@ export function decodeTreasuryReply(input: unknown): treasuryReply | undefined {
     return {
       ...base,
       operation,
-      outcome: { kind: "ok", value: { beforeBn: value.beforeBn, afterBn: value.afterBn } },
+      outcome: {
+        kind: treasuryOutcome.ok,
+        value: { beforeBn: value.beforeBn, afterBn: value.afterBn },
+      },
     };
   }
   return undefined;
 }
+
+export const treasuryAvailability = {
+  available: "available",
+  notDeclared: "not-declared",
+  unavailableOnBuild: "unavailable-on-build",
+  noActiveCampaign: "no-active-campaign",
+} as const;
