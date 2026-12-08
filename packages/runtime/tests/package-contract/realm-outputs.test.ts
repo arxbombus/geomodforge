@@ -264,6 +264,25 @@ test("bound builds preserve startup, manager folder identity and worker construc
       for (const [index, output] of outputs.entries())
         expect(output.label).toEqual({ key, realm: realms[index] });
 
+      const registerSchemesAsPrivileged = vi.fn();
+      runInNewContext(
+        `registerSchemesAsPrivileged([${main.snippets["mod-protocol"]}{ scheme: 'geomod' }]);`,
+        { registerSchemesAsPrivileged },
+      );
+      expect(registerSchemesAsPrivileged).toHaveBeenCalledExactlyOnceWith([
+        {
+          scheme: "geomodforge",
+          privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true },
+        },
+        { scheme: "geomod" },
+      ]);
+      expect(main.code).not.toMatch(/\.protocol\.(?:handle|unhandle)\(\s*["']geomod["']/);
+      expect(main.code).toMatch(/\.protocol\.handle\(\s*["']geomodforge["']/);
+      expect(main.code).toMatch(/\.protocol\.unhandle\(\s*["']geomodforge["']/);
+
+      expect(renderer.snippets["script-csp"]).toBe("script-src 'self' geomodforge://ui");
+      expect(renderer.snippets["style-csp"]).toBe("style-src 'self' geomodforge://ui");
+
       const installed = vi.fn();
       runInNewContext(preload.snippets["preload-desktop"] ?? "", {
         contextBridge: { exposeInMainWorld: installed },
