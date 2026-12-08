@@ -1,6 +1,6 @@
 import type { nativeHost } from "./inventory.js";
 
-export const presentationCapture = Symbol.for("geomodkit.nativePresentation");
+export const presentationCapture = Symbol.for("geomodforge.nativePresentation");
 
 type asset = { family: string; key: string; publicValue: object; url?: string };
 export type presentation = Record<string, Record<string, { modId: string }>> & {

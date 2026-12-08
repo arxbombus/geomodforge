@@ -63,7 +63,7 @@ function revision(value: unknown): value is number {
 
 function roleUrl(value: unknown, path: string): boolean {
   if (typeof value !== "string") return false;
-  const prefix = "geomodkit://ui/";
+  const prefix = "geomodforge://ui/";
   return (
     value.startsWith(prefix) &&
     value.endsWith(path) &&
@@ -143,7 +143,7 @@ export function checkNotice(
   );
 }
 
-export const channel = "geomodkit:runtime:";
+export const channel = "geomodforge:runtime:";
 export type hostBridge = {
   [Name in Exclude<operation, "subscribe" | "unsubscribe">]: (
     ...args: operations[Name]["args"]

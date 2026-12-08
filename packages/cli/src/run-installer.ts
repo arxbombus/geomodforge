@@ -71,7 +71,7 @@ export async function runInstaller(args: string[]) {
       args.length ? args : ["--help"],
       {
         name: "installer",
-        description: "Geoplanetical ModKit installer preflight",
+        description: "Geo ModForge installer preflight",
       },
       {
         name: "installer",

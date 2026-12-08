@@ -1,4 +1,4 @@
-import { macBuild, macHeader } from "@geoplanetical-modkit/contracts";
+import { macBuild, macHeader } from "@geomodforge/contracts";
 import { type releaseProfile, supportedRelease } from "../../release/release-profile.ts";
 
 const bundlePath = "Geoplanetical.app";

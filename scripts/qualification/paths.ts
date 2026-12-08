@@ -123,7 +123,7 @@ export async function vendorLayout(input: string) {
   const manifestPath = join(root, manifestName);
   for (const dir of [root, common, gameRoot, bundle]) await fixedPath(dir, "vendor", true);
   await fixedPath(manifestPath, "vendor", false);
-  if ((await readdir(gameRoot)).some((name) => name.startsWith(".geomodkit-transaction-"))) {
+  if ((await readdir(gameRoot)).some((name) => name.startsWith(".geomodforge-transaction-"))) {
     throw new Refusal("unexpected-layout", "vendor");
   }
   return { gameRoot, bundle, manifestPath };

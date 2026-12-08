@@ -1,4 +1,4 @@
-import { defineMod, type modDefinition } from "@geoplanetical-modkit/sdk";
+import { defineMod, type modDefinition } from "@geomodforge/sdk";
 
 export const mod: modDefinition = defineMod({
   id: "example.treasury",

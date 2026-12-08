@@ -15,7 +15,7 @@ sources:
 
 # Lifecycle hooks
 
-Make lifecycle hooks a core part of ModKit. Paradox's on-actions give mods a named point where the engine calls them, either for a specific event or a periodic pulse. Several mods can attach behavior to that point and use the scope passed by the engine. Use that idea for typed JavaScript hooks, with explicit event timing, scope, ordering and ownership. Named hooks should serve common gameplay extensions, and targeted adapters can add deeper capabilities as needed. See the [Victoria 3 on-actions reference](https://github.com/Victoria-3-Modding-Co-op/Modding-Digests/blob/main/documentation/types/on_actions.md).
+Make lifecycle hooks a core part of Geo ModForge. Paradox's on-actions give mods a named point where the engine calls them, either for a specific event or a periodic pulse. Several mods can attach behavior to that point and use the scope passed by the engine. Use that idea for typed JavaScript hooks, with explicit event timing, scope, ordering and ownership. Named hooks should serve common gameplay extensions, and targeted adapters can add deeper capabilities as needed. See the [Victoria 3 on-actions reference](https://github.com/Victoria-3-Modding-Co-op/Modding-Digests/blob/main/documentation/types/on_actions.md).
 
 ## What Geoplanetical already supports
 
@@ -29,17 +29,17 @@ The installed 1.2.2 code-mod API already exposes `geo.on(...)`. Its dispatcher a
 | `geo.on("month", fn)` | On the closing day, after this mod's day callback and before player decisions and Treasury month close. Finalized monthly figures are unavailable here. |
 | `geo.on("fact", pattern, fn)` | When relevant worker facts are delivered to mod handlers. The official example listens for `world.law_changed`. |
 
-The shipped API has no weekly subscription. A ModKit weekly hook would be a derived simulation pulse. It belongs in the worker, where the calendar and advancement are known.
+The shipped API has no weekly subscription. A Geo ModForge weekly hook would be a derived simulation pulse. It belongs in the worker, where the calendar and advancement are known.
 
 Gate D owns authored lifecycle and provider state. The signatures and scheduling below are proposals.
 
 ## Author-facing contract
 
-The engine always needs to bind callbacks to a phase, mod ID and session. ModKit can generate that registration from a conventional worker entry and its typed named exports. An author writing a periodic effect can implement a function directly. A data-only mod skips the worker entry entirely.
+The engine always needs to bind callbacks to a phase, mod ID and session. Geo ModForge can generate that registration from a conventional worker entry and its typed named exports. An author writing a periodic effect can implement a function directly. A data-only mod skips the worker entry entirely.
 
 ```ts
 // src/simulation.ts
-import type { simulationHooks } from "@geoplanetical-modkit/sdk";
+import type { simulationHooks } from "@geomodforge/sdk";
 import { updateSupplyProgress } from "./supply-progress";
 
 export const onWeekClosed: simulationHooks["onWeekClosed"] = (context) => {
@@ -47,7 +47,7 @@ export const onWeekClosed: simulationHooks["onWeekClosed"] = (context) => {
 };
 ```
 
-Here `onWeekClosed` is a proposed ModKit export. The author gets typed arguments, the loader discovers the handler, and the worker invokes it for the owning mod. An entry may re-export handlers from focused files. Keep an explicit setup hook or publication API for a mod that declares its own commands, capabilities, systems or subscriptions with parameters. Those declarations need identity and validation. Ordinary lifecycle callbacks follow one convention.
+Here `onWeekClosed` is a proposed Geo ModForge export. The author gets typed arguments, the loader discovers the handler, and the worker invokes it for the owning mod. An entry may re-export handlers from focused files. Keep an explicit setup hook or publication API for a mod that declares its own commands, capabilities, systems or subscriptions with parameters. Those declarations need identity and validation. Ordinary lifecycle callbacks follow one convention.
 
 ## Phase and scheduling rules
 

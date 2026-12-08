@@ -1,4 +1,4 @@
-import { macBuild, macHeader } from "@geoplanetical-modkit/contracts";
+import { macBuild, macHeader } from "@geomodforge/contracts";
 import { bootstrapSelectors } from "./bootstrap-selectors.js";
 import { treasurySelectors } from "./treasury-selectors.js";
 import { workerBundlePath } from "./worker-paths.js";

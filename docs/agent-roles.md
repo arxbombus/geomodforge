@@ -2,7 +2,7 @@
 
 type: Reference
 title: Agent roles
-description: Model assignments, delegation boundaries and LumineKit workflow for the ModKit implementation handoff.
+description: Model assignments, delegation boundaries and LumineKit workflow for the Geo ModForge implementation handoff.
 status: stable
 sources:
 
@@ -12,7 +12,7 @@ sources:
 
 # Agent roles
 
-These assignments apply to the Geoplanetical ModKit implementation program, including the engineering design that precedes implementation. Start with the [design plan](plan/index.md) and its [implementation sequence](plan/implementation-sequence.md). The plan records product direction and prototype evidence. Use it to brief the planners and keep proposed interfaces distinct from accepted implementation contracts.
+These assignments apply to the Geo ModForge implementation program, including the engineering design that precedes implementation. Start with the [design plan](plan/index.md) and its [implementation sequence](plan/implementation-sequence.md). The plan records product direction and prototype evidence. Use it to brief the planners and keep proposed interfaces distinct from accepted implementation contracts.
 
 | Role | Model and effort | Responsibility |
 | --- | --- | --- |

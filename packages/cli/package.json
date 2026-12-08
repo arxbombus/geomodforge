@@ -1,12 +1,12 @@
 {
-  "name": "@geoplanetical-modkit/cli",
+  "name": "@geomodforge/cli",
   "version": "0.0.0",
   "type": "module",
   "files": [
     "dist"
   ],
   "bin": {
-    "geomodkit": "./dist/geomodkit.js"
+    "geomodforge": "./dist/geomodforge.js"
   },
   "dependencies": {
     "ansis": "4.5.0",

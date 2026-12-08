@@ -1,10 +1,10 @@
 {
-  "name": "@geoplanetical-modkit/adapter",
+  "name": "@geomodforge/adapter",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "dependencies": {
-    "@geoplanetical-modkit/asar-source": "workspace:*",
-    "@geoplanetical-modkit/contracts": "workspace:*"
+    "@geomodforge/asar-source": "workspace:*",
+    "@geomodforge/contracts": "workspace:*"
   }
 }

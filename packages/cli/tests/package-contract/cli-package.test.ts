@@ -6,7 +6,7 @@ import metadata from "../../package.json" with { type: "json" };
 
 const { bin, version } = metadata;
 
-const entry = fileURLToPath(new URL(`../../${bin.geomodkit}`, import.meta.url));
+const entry = fileURLToPath(new URL(`../../${bin.geomodforge}`, import.meta.url));
 
 test("the public bin has a Node shebang and reports its package version", () => {
   expect(readFileSync(entry, "utf8")).toMatch(/^#!\/usr\/bin\/env node\r?\n/);

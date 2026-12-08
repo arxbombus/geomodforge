@@ -22,7 +22,7 @@ export function rendererRoles(newId: () => string) {
         unavailable: readonly string[];
       },
     ) {
-      const root = `geomodkit://ui/${newId()}`;
+      const root = `geomodforge://ui/${newId()}`;
       const script = `${root}/ui.js`;
       const style = `${root}/styles.css`;
       const js = input.roles.get("renderer-entry");

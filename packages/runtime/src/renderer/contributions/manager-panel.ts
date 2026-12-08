@@ -64,7 +64,9 @@ export function managerPanel(
     const admitted = row.status === "admitted";
     button.className = "k mods-tool";
     button.type = "button";
-    button.textContent = admitted ? "Withdraw ModKit page approval" : "Approve ModKit page";
+    button.textContent = admitted
+      ? "Withdraw Geo ModForge page approval"
+      : "Approve Geo ModForge page";
     root.append(button);
     outlet.append(root);
     const state: panel = {
@@ -82,8 +84,8 @@ export function managerPanel(
           if (active === state) {
             state.close?.();
             button.textContent = admitted
-              ? "ModKit page approval withdrawn"
-              : "ModKit page approved for next launch";
+              ? "Geo ModForge page approval withdrawn"
+              : "Geo ModForge page approved for next launch";
           }
           return;
         }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, rename, statfs } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
-import modkit from "../../../../package.json" with { type: "json" };
+import geomodforge from "../../../../package.json" with { type: "json" };
 import { syncJournalDirectory } from "../platform/directory-sync.ts";
 import { stageSignedBundle } from "../platform/macos/stage-signed-bundle.ts";
 import { artifactNames, installRoles, type role, rolePin } from "../release/install-roles.ts";
@@ -314,7 +314,7 @@ function prepareJournal(target: checkedTarget) {
         adapter: profile.adapter,
         gameVersion: profile.gameVersion,
         steamBuildId: profile.steam.buildId,
-        runtimeVersion: modkit.version,
+        runtimeVersion: geomodforge.version,
         headerJsonSha256: asar.headerJsonSha256,
         targets: files.map(([role, old, , , staged, name]) => ({
           role,

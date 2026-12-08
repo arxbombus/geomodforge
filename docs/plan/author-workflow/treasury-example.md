@@ -21,7 +21,7 @@ This earlier proposal sketches future authoring. Gate A uses one named page and 
 
 ```ts
 // src/ui.ts
-import { defineUi } from "@geoplanetical-modkit/sdk";
+import { defineUi } from "@geomodforge/sdk";
 import { routes } from "./routes";
 
 export default defineUi({ routes });
@@ -29,8 +29,8 @@ export default defineUi({ routes });
 
 ```tsx
 // src/treasury-page.tsx
-import { Button } from "@geoplanetical-modkit/components";
-import { useTreasury } from "@geoplanetical-modkit/sdk";
+import { Button } from "@geomodforge/components";
+import { useTreasury } from "@geomodforge/sdk";
 
 export default function TreasuryPage() {
   const treasury = useTreasury();
@@ -48,7 +48,7 @@ export default function TreasuryPage() {
 
 ```ts
 // src/simulation.ts
-import type { simulationHooks } from "@geoplanetical-modkit/sdk";
+import type { simulationHooks } from "@geomodforge/sdk";
 
 export const onTreasuryChanged: simulationHooks["onTreasuryChanged"] = (
   { countryKey, beforeBn, afterBn },

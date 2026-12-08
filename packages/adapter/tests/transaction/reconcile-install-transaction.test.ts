@@ -3,6 +3,7 @@ import type * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { windows } from "../../../../scripts/test-support/platform-gates.ts";
 import { refusal } from "../../src/shared/install-errors.ts";
 import { withInstallerLock } from "../../src/transaction/installer-lock.ts";
 import { publishInstallTransaction } from "../../src/transaction/publish-install-transaction.ts";
@@ -62,7 +63,7 @@ afterEach(async () => {
 });
 
 async function setup() {
-  const root = await actual.mkdtemp(join(await actual.realpath(tmpdir()), "geomodkit-recovery-"));
+  const root = await actual.mkdtemp(join(await actual.realpath(tmpdir()), "geomodforge-recovery-"));
   roots.push(root);
   const { paths, profile } = await fixture({
     gameRoot: join(root, "game"),
@@ -113,7 +114,9 @@ async function setup() {
   async function verifyCleanup() {
     expect(await actual.readdir(lockDirectory)).toEqual([]);
     expect(
-      (await actual.readdir(paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-stage-")),
+      (await actual.readdir(paths.gameRoot)).filter((name) =>
+        name.startsWith(".geomodforge-stage-"),
+      ),
     ).toEqual([]);
     expect(await hashes(sentinels)).toEqual(sentinelHashes);
   }
@@ -206,7 +209,7 @@ test.each([
       await actual.writeFile(journalPath, "{");
       break;
     case "ambiguous": {
-      const second = await actual.mkdtemp(join(image.paths.gameRoot, ".geomodkit-transaction-"));
+      const second = await actual.mkdtemp(join(image.paths.gameRoot, ".geomodforge-transaction-"));
       await actual.copyFile(journalPath, join(second, "journal.json"));
       break;
     }
@@ -457,7 +460,6 @@ test("clean-stage disk exhaustion preserves the target set", async () => {
   await image.verifyCleanup();
 });
 
-const windows = test.runIf(process.platform === "win32");
 windows("serializes recovery through a canonical root alias", async () => {
   const image = await setup();
   await image.interrupt(1);
@@ -609,7 +611,7 @@ test.each([
       conflictPath = join(dirname(journalPath), "recovered-journal.json");
       await actual.writeFile(conflictPath, "foreign");
     } else {
-      const dir = await actual.mkdtemp(join(image.paths.gameRoot, ".geomodkit-transaction-"));
+      const dir = await actual.mkdtemp(join(image.paths.gameRoot, ".geomodforge-transaction-"));
       if (conflict === "second journal")
         await actual.copyFile(journalPath, join(dir, "journal.json"));
       if (conflict === "orphan receipt") {
@@ -678,7 +680,7 @@ test.each([
 test("refuses an active journal hard-linked to a retained archive", async () => {
   const image = await setup();
   const journalPath = await image.interrupt(1);
-  const history = await actual.mkdtemp(join(image.paths.gameRoot, ".geomodkit-transaction-"));
+  const history = await actual.mkdtemp(join(image.paths.gameRoot, ".geomodforge-transaction-"));
   const archive = join(history, "recovered-journal.json");
   await actual.link(journalPath, archive);
   const journal = await actual.readFile(journalPath);

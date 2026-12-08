@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { expect, test, vi } from "vitest";
+import { macosArm64 } from "../../../../scripts/test-support/platform-gates.ts";
 import { appManagementRefusal } from "../../src/platform/macos/app-management.ts";
 import * as signatureTools from "../../src/platform/macos/code-signature.ts";
 import { checkCodeSignature } from "../../src/platform/macos/code-signature.ts";
@@ -27,10 +28,8 @@ import { publishInstallTransaction } from "../../src/transaction/publish-install
 import { createMacInstallImage } from "../release/fixtures/durable-format-image.ts";
 import { injectSyncCloseFaults } from "../transaction/directory-sync-faults.ts";
 
-const mac = test.runIf(process.platform === "darwin" && process.arch === "arm64");
-
-mac("deduplicates the primary Steam library and rejects a redirected bundle", async () => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-discovery-"));
+macosArm64("deduplicates the primary Steam library and rejects a redirected bundle", async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-discovery-"));
   try {
     const apps = join(root, "steamapps");
     const gameRoot = join(apps, "common", "Geoplanetical");
@@ -51,11 +50,11 @@ mac("deduplicates the primary Steam library and rejects a redirected bundle", as
   }
 });
 
-mac.each([
+macosArm64.each([
   ['Atlas 2.5" SSD', String.raw`Atlas 2.5\" SSD`],
   ["Atlas \\ SSD", String.raw`Atlas \\ SSD`],
 ])("discovers a library with a literal %s directory name", async (name, encoded) => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-discovery-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-discovery-"));
   try {
     const apps = join(root, "steamapps");
     const libraryApps = join(root, name, "steamapps");
@@ -74,7 +73,7 @@ mac.each([
   }
 });
 
-mac("samples exact-name process state and rejects malformed output", async () => {
+test("samples exact-name process state and rejects malformed output", async () => {
   const run = vi.fn();
   run.mockResolvedValueOnce({ stdout: "42\n", stderr: "" });
   run.mockRejectedValueOnce({ code: 1, stdout: "", stderr: "" });
@@ -89,7 +88,7 @@ mac("samples exact-name process state and rejects malformed output", async () =>
   expect(run).toHaveBeenCalledWith("/usr/bin/pgrep", ["-x", "Geoplanetical"], expect.any(Object));
 });
 
-mac("separates seal failures from tool errors and accepts informational stderr", async () => {
+test("separates seal failures from tool errors and accepts informational stderr", async () => {
   const run = vi.fn();
   run.mockRejectedValueOnce({ code: 1, stderr: "a sealed resource is missing or invalid" });
   run.mockRejectedValueOnce({ code: "ENOENT" });
@@ -104,15 +103,15 @@ mac("separates seal failures from tool errors and accepts informational stderr",
   await expect(checkCodeSignature(bundle, "sign", run)).resolves.toBeUndefined();
 });
 
-mac("recovers in reverse macOS publication order", () => {
+test("recovers in reverse macOS publication order", () => {
   expect(installRoles(macRelease, true)).toEqual(["worker", "asar", "plist", "seal", "executable"]);
   expect(installRoles(macRelease)).toEqual(["executable", "seal", "plist", "asar", "worker"]);
 });
 
-mac.each(["copy", "plist", "sign", "verify", "delta", "success"] as const)(
+macosArm64.each(["copy", "plist", "sign", "verify", "delta", "success"] as const)(
   "removes the private signing tree after %s",
   async (outcome) => {
-    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-signing-"));
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-signing-"));
     const stage = join(root, "stage");
     const profile = macRelease;
     const digest = "f".repeat(64);
@@ -203,10 +202,10 @@ async function macFixture(root: string, steamApps?: string) {
   };
 }
 
-mac.each(["executable", "looseWorker"] as const)(
+macosArm64.each(["executable", "looseWorker"] as const)(
   "identifies a probe left by SIGKILL in the %s parent on a bare rerun",
   async (role) => {
-    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-mac-"));
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-mac-"));
     try {
       const preLock = role === "executable";
       const apps = join(root, "Library", "Application Support", "Steam", "steamapps");
@@ -218,7 +217,7 @@ mac.each(["executable", "looseWorker"] as const)(
       }
       const data = await macFixture(root, preLock ? apps : undefined);
       const parent = dirname(join(data.gameRoot, data.profile[role].path));
-      const sentinel = join(parent, ".geomodkit-unrelated");
+      const sentinel = join(parent, ".geomodforge-unrelated");
       await writeFile(sentinel, "unrelated");
       const transaction = new URL("../../src/transaction/install-transaction.ts", import.meta.url)
         .href;
@@ -237,7 +236,7 @@ mac.each(["executable", "looseWorker"] as const)(
             const open = fs.open;
             fs.open = async (path, flags, ...args) => {
               const file = await open(path, flags, ...args);
-              if (flags === "wx" && dirname(path) === parent && basename(path).startsWith(".geomodkit-")) {
+              if (flags === "wx" && dirname(path) === parent && basename(path).startsWith(".geomodforge-")) {
                 process.kill(process.pid, "SIGKILL");
               }
               return file;
@@ -268,7 +267,7 @@ mac.each(["executable", "looseWorker"] as const)(
             ...process.env,
             HOME: root,
             TMPDIR: preLock ? temp : root,
-            GEOMODKIT_SPECIMEN_ROOT: "",
+            GEOMODFORGE_SPECIMEN_ROOT: "",
           },
         },
       );
@@ -277,7 +276,7 @@ mac.each(["executable", "looseWorker"] as const)(
       if (preLock) await expect(stat(locks)).rejects.toMatchObject({ code: "ENOENT" });
       else expect(await readdir(locks)).toHaveLength(1);
       const probes = (await readdir(parent)).filter(
-        (name) => name.startsWith(".geomodkit-") && name !== ".geomodkit-unrelated",
+        (name) => name.startsWith(".geomodforge-") && name !== ".geomodforge-unrelated",
       );
       expect(probes).toHaveLength(1);
       const [name] = probes;
@@ -312,15 +311,15 @@ test.each(["EPERM", "EACCES", "EROFS"])("classifies a live macOS write denial wi
   }
 });
 
-mac.each(["seal", "tool", "sign", "verify", "publish", "recovery"] as const)(
+macosArm64.each(["seal", "tool", "sign", "verify", "publish", "recovery"] as const)(
   "retains the right state after macOS %s failure",
   async (fault) => {
-    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-mac-transaction-"));
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-mac-transaction-"));
     try {
       const { bundle, files, gameRoot, install, profile } = await macFixture(root);
       const transactions = async () =>
-        (await readdir(gameRoot)).filter((name) => name.startsWith(".geomodkit-transaction-"));
-      const retired = ".geomodkit-transaction-retired";
+        (await readdir(gameRoot)).filter((name) => name.startsWith(".geomodforge-transaction-"));
+      const retired = ".geomodforge-transaction-retired";
       if (fault === "seal") {
         await mkdir(join(gameRoot, retired));
         await writeFile(join(gameRoot, retired, "recovered-journal.json"), "{}");
@@ -418,10 +417,10 @@ mac.each(["seal", "tool", "sign", "verify", "publish", "recovery"] as const)(
   },
 );
 
-mac.each([0, 1, 2, 3, 4, 5, "third-state"] as const)(
+macosArm64.each([0, 1, 2, 3, 4, 5, "third-state"] as const)(
   "reconciles macOS publication prefix %s",
   async (prefix) => {
-    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-mac-transaction-"));
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-mac-transaction-"));
     const sign = vi
       .spyOn(signatureTools, "checkCodeSignature")
       .mockImplementation(async (path, operation) => {
@@ -437,7 +436,7 @@ mac.each([0, 1, 2, 3, 4, 5, "third-state"] as const)(
       );
       const inspect = async (executable: string) => {
         for (const name of await readdir(gameRoot)) {
-          if (!name.startsWith(".geomodkit-transaction-")) continue;
+          if (!name.startsWith(".geomodforge-transaction-")) continue;
           if (!(await readdir(join(gameRoot, name))).includes("journal.json")) continue;
           const inodes = await Promise.all(
             files.map(async ([path]) => (await stat(join(gameRoot, path))).ino),
@@ -485,11 +484,11 @@ vi.mock("node:fs/promises", async (original) => {
   };
 });
 
-mac.each(["succeeds", "fails"])(
+macosArm64.each(["succeeds", "fails"])(
   "keeps signing output close first when use also fails and scratch removal %s",
   async (outcome) => {
     const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-signing-"));
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-signing-"));
     const stage = join(root, "stage");
     const trace: string[] = [];
     const syncFault = new Error("sync fault");

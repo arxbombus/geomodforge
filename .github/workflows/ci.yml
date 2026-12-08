@@ -14,7 +14,12 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,6 +31,7 @@ jobs:
           version: "2026.10.3"
       - name: Locate pnpm store
         id: pnpm-store
+        shell: bash
         run: |
           store_path=$(mise exec -- pnpm store path --silent)
           printf 'path=%s\n' "$store_path" >> "$GITHUB_OUTPUT"

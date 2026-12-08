@@ -1,4 +1,4 @@
-import { readAsar } from "@geoplanetical-modkit/asar-source";
+import { readAsar } from "@geomodforge/asar-source";
 import { expect, test } from "vitest";
 import { frame, memory } from "../miniature.ts";
 

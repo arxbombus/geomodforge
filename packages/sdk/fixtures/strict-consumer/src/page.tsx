@@ -3,7 +3,7 @@ import {
   definePage,
   type pageDefinition,
   type pageProps,
-} from "@geoplanetical-modkit/sdk";
+} from "@geomodforge/sdk";
 import type { JSX } from "@solidjs/web";
 
 type equal<A, B> =

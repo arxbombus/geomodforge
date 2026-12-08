@@ -1,4 +1,4 @@
-import type { bindingGroup, bindingHook, diagnostic } from "@geoplanetical-modkit/contracts";
+import type { bindingGroup, bindingHook, diagnostic } from "@geomodforge/contracts";
 import type { bindingCode, observation, selector } from "../targets/target.js";
 import { matchAnchor } from "./match-anchors.js";
 

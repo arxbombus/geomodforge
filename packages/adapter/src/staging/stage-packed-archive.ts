@@ -21,9 +21,9 @@ import {
 import { pathKey, realpath } from "../transaction/installer-lock.ts";
 
 const edits = [
-  ["electron/main.js", "/* geomodkit-stage-main */"],
-  ["electron/preload.js", "/* geomodkit-stage-preload */"],
-  ["renderer/app.bundle.js", "/* geomodkit-stage-renderer */"],
+  ["electron/main.js", "/* geomodforge-stage-main */"],
+  ["electron/preload.js", "/* geomodforge-stage-preload */"],
+  ["renderer/app.bundle.js", "/* geomodforge-stage-renderer */"],
 ] as const;
 const chunkSize = 1024 * 1024;
 

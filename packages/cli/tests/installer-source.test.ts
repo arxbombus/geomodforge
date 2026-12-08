@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 async function sandbox() {
-  const root = await mkdtemp(join(tmpdir(), "geomodkit-installer-cli-"));
+  const root = await mkdtemp(join(tmpdir(), "geomodforge-installer-cli-"));
   roots.push(root);
   return root;
 }

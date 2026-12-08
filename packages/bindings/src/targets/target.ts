@@ -5,7 +5,7 @@ import type {
   gameBuildKey,
   runtimeRealm,
   unpackedEvidence,
-} from "@geoplanetical-modkit/contracts";
+} from "@geomodforge/contracts";
 
 export type generationInputs = {
   build: gameBuildKey;

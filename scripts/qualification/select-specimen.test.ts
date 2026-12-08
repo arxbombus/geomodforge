@@ -4,6 +4,7 @@ import { chmod, link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { macosArm64 } from "../test-support/platform-gates.ts";
 import { inventory } from "./inventory.ts";
 import { formatRefusal, vendorLayout } from "./paths.ts";
 import { decodeBaseline, selectSpecimen } from "./selection.ts";
@@ -25,7 +26,7 @@ async function populate(game: string, manifestPath: string) {
 }
 
 test("qualifies isolated copies against a pinned vendor inventory and sanitizes refusals", async () => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "modkit-qualification-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
   const fixtures = join(root, "fixtures");
   const steam = join(root, "steamapps");
   const vendorGame = join(steam, "common/Geoplanetical");
@@ -63,7 +64,7 @@ test("qualifies isolated copies against a pinned vendor inventory and sanitizes 
     expect((await inventory(await vendorLayout(steam), "vendor")).inventorySha256).toBe(
       inventorySha256,
     );
-    await mkdir(join(vendorGame, ".geomodkit-transaction-stale"));
+    await mkdir(join(vendorGame, ".geomodforge-transaction-stale"));
     await expect(vendorLayout(steam)).rejects.toThrow("unexpected-layout");
 
     for (const copy of [pristineRoot, trialRoot]) {
@@ -151,9 +152,9 @@ test("qualifies isolated copies against a pinned vendor inventory and sanitizes 
     await writeFile(join(profile, sentinel), "save");
     await refusal("unexpected-layout");
     await rm(join(profile, sentinel));
-    await mkdir(join(trialGame, ".geomodkit-transaction-stale"));
+    await mkdir(join(trialGame, ".geomodforge-transaction-stale"));
     await refusal("unexpected-layout");
-    await rm(join(trialGame, ".geomodkit-transaction-stale"), { recursive: true });
+    await rm(join(trialGame, ".geomodforge-transaction-stale"), { recursive: true });
     const alias = join(root, "protected-alias");
     await symlink(fixtures, alias);
     await expect(selectSpecimen(fixtures, run, [alias], approved)).rejects.toThrow(
@@ -187,7 +188,7 @@ test.skipIf(process.platform === "darwin" && process.arch === "arm64")(
 );
 
 test("records link targets byte-exactly and refuses targets that are not lossless UTF-8", async () => {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "modkit-qualification-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
   const steam = join(root, "steamapps");
   try {
     const tree = await populate(join(steam, "common/Geoplanetical"), join(steam, manifest));
@@ -210,43 +211,40 @@ test("records link targets byte-exactly and refuses targets that are not lossles
   }
 });
 
-test.runIf(process.platform === "darwin" && process.arch === "arm64")(
-  "validates the baseline path before opening it",
-  async () => {
-    const root = await mkdtemp(join(await realpath(tmpdir()), "modkit-qualification-"));
-    const select = (file: string) =>
-      spawnSync(
-        process.execPath,
-        [
-          join(import.meta.dirname, "select-specimen.ts"),
-          "select",
-          "--steamapps-root",
-          join(root, "steamapps"),
-          "--fixtures-root",
-          join(root, "fixtures"),
-          "--run-id",
-          run,
-          "--baseline-file",
-          file,
-          "--baseline-sha256",
-          digest("pin"),
-        ],
-        { encoding: "utf8" },
-      ).stderr;
-    try {
-      const plain = join(root, "plain");
-      const backup = join(root, "Mods_backup");
-      for (const dir of [plain, backup]) {
-        await mkdir(dir);
-        await writeFile(join(dir, "baseline.json"), "{}");
-      }
-      await symlink(plain, join(root, "alias"));
-      expect(select(join(plain, "baseline.json"))).toBe("baseline-pin-mismatch baseline\n");
-      expect(select(join(backup, "baseline.json"))).toBe("backup-path baseline\n");
-      expect(select(`${plain}/missing_backup/../baseline.json`)).toBe("backup-path baseline\n");
-      expect(select(join(root, "alias", "baseline.json"))).toBe("redirected-input baseline\n");
-    } finally {
-      await rm(root, { recursive: true, force: true });
+macosArm64("validates the baseline path before opening it", async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
+  const select = (file: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "select-specimen.ts"),
+        "select",
+        "--steamapps-root",
+        join(root, "steamapps"),
+        "--fixtures-root",
+        join(root, "fixtures"),
+        "--run-id",
+        run,
+        "--baseline-file",
+        file,
+        "--baseline-sha256",
+        digest("pin"),
+      ],
+      { encoding: "utf8" },
+    ).stderr;
+  try {
+    const plain = join(root, "plain");
+    const backup = join(root, "Mods_backup");
+    for (const dir of [plain, backup]) {
+      await mkdir(dir);
+      await writeFile(join(dir, "baseline.json"), "{}");
     }
-  },
-);
+    await symlink(plain, join(root, "alias"));
+    expect(select(join(plain, "baseline.json"))).toBe("baseline-pin-mismatch baseline\n");
+    expect(select(join(backup, "baseline.json"))).toBe("backup-path baseline\n");
+    expect(select(`${plain}/missing_backup/../baseline.json`)).toBe("backup-path baseline\n");
+    expect(select(join(root, "alias", "baseline.json"))).toBe("redirected-input baseline\n");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -1,5 +1,5 @@
 import { join, relative } from "node:path";
-import type { gameBuildKey } from "@geoplanetical-modkit/contracts";
+import type { gameBuildKey } from "@geomodforge/contracts";
 import { inventory, sha256 } from "./inventory.ts";
 import { fixtureLayout, fixtureRoot, masterName, Refusal, type role } from "./paths.ts";
 

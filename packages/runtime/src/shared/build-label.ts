@@ -1,4 +1,4 @@
-import type { realmOutputLabel, runtimeRealm } from "@geoplanetical-modkit/contracts";
+import type { realmOutputLabel, runtimeRealm } from "@geomodforge/contracts";
 
 declare const runtimeBuildKey: realmOutputLabel["key"];
 

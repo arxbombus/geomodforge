@@ -1,9 +1,4 @@
-import type {
-  bindingGroup,
-  bindingKey,
-  bindingPack,
-  bindingReport,
-} from "@geoplanetical-modkit/contracts";
+import type { bindingGroup, bindingKey, bindingPack, bindingReport } from "@geomodforge/contracts";
 
 export type generatedBindings = { pack: bindingPack<bindingGroup>; report: bindingReport };
 

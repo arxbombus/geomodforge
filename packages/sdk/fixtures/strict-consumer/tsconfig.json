@@ -10,5 +10,5 @@
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web"
   },
-  "files": ["modkit.config.ts", "src/page.tsx"]
+  "files": ["geomodforge.config.ts", "src/page.tsx"]
 }

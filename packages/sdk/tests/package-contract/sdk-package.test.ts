@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as sdk from "@geoplanetical-modkit/sdk";
+import * as sdk from "@geomodforge/sdk";
 import { expect, test } from "vitest";
 import metadata from "../../package.json" with { type: "json" };
 
@@ -53,11 +53,11 @@ test("the compiled SDK exposes exactly the author values and preserves declarati
 });
 
 test("the published declarations compile in an external strict TSX project", () => {
-  const root = mkdtempSync(join(tmpdir(), "modkit-sdk-consumer-"));
+  const root = mkdtempSync(join(tmpdir(), "geomodforge-sdk-consumer-"));
   try {
     const fixture = join(sdkDirectory, "fixtures/strict-consumer");
     mkdirSync(join(root, "src"));
-    for (const entry of ["tsconfig.json", "modkit.config.ts", "src/page.tsx"]) {
+    for (const entry of ["tsconfig.json", "geomodforge.config.ts", "src/page.tsx"]) {
       cpSync(join(fixture, entry), join(root, entry));
     }
 
@@ -94,9 +94,9 @@ test("the published declarations compile in an external strict TSX project", () 
       .split(/\r?\n/)
       .map((path) => realpathSync(resolve(root, path)));
     for (const entry of [
-      "modkit.config.ts",
+      "geomodforge.config.ts",
       "src/page.tsx",
-      "node_modules/@geoplanetical-modkit/sdk/dist/index.d.ts",
+      "node_modules/@geomodforge/sdk/dist/index.d.ts",
     ]) {
       expect(files).toContain(realpathSync(join(root, entry)));
     }

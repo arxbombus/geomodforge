@@ -17,7 +17,7 @@ import {
   runtimeRealms,
   type treasuryReply,
   type treasuryRequest,
-} from "@geoplanetical-modkit/contracts";
+} from "@geomodforge/contracts";
 import { expect, test } from "vitest";
 
 function roundTrip(value: unknown): unknown {
@@ -143,7 +143,7 @@ test("AC1: native format 3 and reserved descriptor", () => {
   };
   expect(roundTrip(native)).toEqual(
     JSON.parse(
-      '{"id":"test","version":"1.0.0","name":"Test","contentApi":3,"tier":"code","requires":[],"script":"worker.js","locales":{"en":"locales/en.json"},"data":{"modkit-package":"modkit/package.json"}}',
+      '{"id":"test","version":"1.0.0","name":"Test","contentApi":3,"tier":"code","requires":[],"script":"worker.js","locales":{"en":"locales/en.json"},"data":{"geomodforge-package":"geomodforge/package.json"}}',
     ),
   );
   const descriptor: compiledDescriptor = {
@@ -153,22 +153,22 @@ test("AC1: native format 3 and reserved descriptor", () => {
     requiredCapabilities: ["future"],
     optionalCapabilities: ["treasury"],
     roles: [
-      { role: "renderer-entry", path: "modkit/ui.js" },
-      { role: "renderer-style", path: "modkit/styles.css" },
+      { role: "renderer-entry", path: "geomodforge/ui.js" },
+      { role: "renderer-style", path: "geomodforge/styles.css" },
     ],
   };
   expect(decodeCompiledDescriptor(roundTrip(descriptor))).toEqual({
     kind: "ok",
     diagnostics: [],
     value: JSON.parse(
-      '{"formatVersion":1,"sdkRange":"^1.0.0","runtimeRange":"1.0.0","requiredCapabilities":["future"],"optionalCapabilities":["treasury"],"roles":[{"role":"renderer-entry","path":"modkit/ui.js"},{"role":"renderer-style","path":"modkit/styles.css"}]}',
+      '{"formatVersion":1,"sdkRange":"^1.0.0","runtimeRange":"1.0.0","requiredCapabilities":["future"],"optionalCapabilities":["treasury"],"roles":[{"role":"renderer-entry","path":"geomodforge/ui.js"},{"role":"renderer-style","path":"geomodforge/styles.css"}]}',
     ),
   });
   for (const patch of [
     { roles: [] },
     { roles: [...descriptor.roles, descriptor.roles[0]] },
-    { roles: [{ role: "renderer-entry", path: "modkit/styles.css" }] },
-    { roles: [{ role: "renderer-entry", path: "../modkit/ui.js" }] },
+    { roles: [{ role: "renderer-entry", path: "geomodforge/styles.css" }] },
+    { roles: [{ role: "renderer-entry", path: "../geomodforge/ui.js" }] },
     { optionalCapabilities: ["future"] },
   ]) {
     expect(decodeCompiledDescriptor({ ...descriptor, ...patch }).kind).toBe("refused");
@@ -285,7 +285,7 @@ test("AC1: treasury issue reasons are operation specific", () => {
 });
 
 test("AC2: authoring and admission share the built version matcher", async () => {
-  const contracts = await import("@geoplanetical-modkit/contracts");
+  const contracts = await import("@geomodforge/contracts");
   expect(Object.keys(contracts).sort()).toEqual(
     [
       "compiledFormatVersion",

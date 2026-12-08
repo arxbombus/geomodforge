@@ -1,4 +1,4 @@
-import type { rendererRole } from "@geoplanetical-modkit/contracts";
+import type { rendererRole } from "@geomodforge/contracts";
 import type { statusRow } from "./generation-wire.js";
 
 export type scope = { profile: string; folder: string; id: string; version: string };

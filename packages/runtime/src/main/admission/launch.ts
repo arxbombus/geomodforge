@@ -3,7 +3,7 @@ import {
   matchVersionRange,
   reservedDescriptorKey,
   reservedDescriptorPath,
-} from "@geoplanetical-modkit/contracts";
+} from "@geomodforge/contracts";
 import {
   type inventoryRecord,
   type nativeScript,

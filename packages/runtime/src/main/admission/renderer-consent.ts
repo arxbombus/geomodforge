@@ -40,7 +40,7 @@ export function nativeConsent(
     show(options: confirmation): Promise<{ response: number }>;
   },
 ) {
-  const path = host.join(profile, "geomodkit-renderer-approvals.json");
+  const path = host.join(profile, "geomodforge-renderer-approvals.json");
   let keys: unknown;
   try {
     keys = JSON.parse(host.readText(path));
@@ -57,9 +57,9 @@ export function nativeConsent(
   );
   const messages = {
     approve:
-      "Allow this ModKit page after restart? Mod code can affect cheats and achievements from the first day of a campaign.",
-    withdraw: "Withdraw this ModKit page now and remove its approval after restart?",
-    pair: "Pair this local ModKit page for UI updates?",
+      "Allow this Geo ModForge page after restart? Mod code can affect cheats and achievements from the first day of a campaign.",
+    withdraw: "Withdraw this Geo ModForge page now and remove its approval after restart?",
+    pair: "Pair this local Geo ModForge page for UI updates?",
   };
   return {
     ...consent,

@@ -38,6 +38,9 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
 function directRules(edge: edge, manifests: ReadonlyMap<string, manifest>): string[] {
   const { source, target } = edge;
   if (!target) return hostAllowed(edge, manifests) ? [] : ["host"];
+  if (edge.targetPath === "scripts/test-support/platform-gates.ts" && source.kind === "test") {
+    return [];
+  }
   if (target.package !== source.package) {
     if (!edge.canonical || target.kind !== "source") return ["foreign-private"];
     const hasDeclaration = declared(

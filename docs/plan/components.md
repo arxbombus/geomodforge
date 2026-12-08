@@ -8,12 +8,12 @@ status: draft
 
 # Components package
 
-Publish `@geoplanetical-modkit/components` for reusable Solid UI. Give authors working game-styled controls with native HTML semantics. Allow them to bring their own UI or style reusable primitives themselves. Keep scenario behavior and simulation calls in the SDK and the consuming mod.
+Publish `@geomodforge/components` for reusable Solid UI. Give authors working game-styled controls with native HTML semantics. Allow them to bring their own UI or style reusable primitives themselves. Keep scenario behavior and simulation calls in the SDK and the consuming mod.
 
 Start with a thin styled `Button` and `Input`, plus a headless `InputPrimitive` when shared field behavior warrants it. Use ordinary named exports from the component package. Drop-downs are a useful next case because keyboard navigation, focus and option state are worth sharing. Introduce headless primitives selectively. Components should forward normal props and refs, expose state and styles where customization is useful, and use standard labels, focus-visible states and disabled behavior.
 
 ```tsx
-import { Button, InputPrimitive } from "@geoplanetical-modkit/components";
+import { Button, InputPrimitive } from "@geomodforge/components";
 
 export default function TreasuryField(props: treasuryFieldProps) {
   return (

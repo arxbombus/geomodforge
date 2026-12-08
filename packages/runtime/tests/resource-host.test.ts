@@ -310,5 +310,5 @@ test("a cancelled native navigation preserves the document and real frame loss r
   await expect(invoke("view", "row")).resolves.toEqual(view);
   events.get("render-process-gone")?.();
   await expect(invoke("list")).rejects.toThrow("Renderer operation refused");
-  expect(resources.serve({ method: "GET", url: "geomodkit://ui/lease/ui.js" })).toBeUndefined();
+  expect(resources.serve({ method: "GET", url: "geomodforge://ui/lease/ui.js" })).toBeUndefined();
 });

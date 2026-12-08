@@ -9,12 +9,11 @@ export async function runCli(args: string[]) {
     await cli(
       args.length ? args : ["--help"],
       {
-        name: "geomodkit",
-        description:
-          "Geoplanetical ModKit author tools. Players should run pnpm run installer --help.",
+        name: "geomodforge",
+        description: "Geo ModForge author tools. Players should run pnpm run installer --help.",
       },
       {
-        name: "geomodkit",
+        name: "geomodforge",
         version,
         strict: true,
         renderValidationErrors: null,
@@ -40,7 +39,7 @@ export async function runCli(args: string[]) {
 
     const message = failures.map((failure) => failure.message.replace(/[\r\n]+/g, " ")).join(". ");
     const color = new Ansis(process.stderr.isTTY ? undefined : 0);
-    process.stderr.write(`${color.red("Error")} [usage] ${message}. Run geomodkit --help.\n`);
+    process.stderr.write(`${color.red("Error")} [usage] ${message}. Run geomodforge --help.\n`);
     return 2;
   }
 }

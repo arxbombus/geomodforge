@@ -36,7 +36,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-const payload = Buffer.from("/* geomodkit-worker-stage-placeholder */");
+const payload = Buffer.from("/* geomodforge-worker-stage-placeholder */");
 const blockSize = 4194304;
 const name = "simulation-worker.bundle.js";
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -45,7 +45,7 @@ async function setup(
   transformWorker?: (bytes: Buffer) => Buffer,
   portable = process.platform !== "win32",
 ) {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-loose-stage-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-loose-stage-"));
   roots.push(root);
   const { paths, profile } = await fixture(
     { gameRoot: join(root, "game"), manifestPath: join(root, "manifest.acf") },
@@ -74,7 +74,7 @@ async function setup(
   async function cleaned(workerBytes = bytes) {
     expect(await hashes()).toEqual([hash(workerBytes), ...before.slice(1)]);
     expect(
-      (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodkit-stage-")),
+      (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodforge-stage-")),
     ).toEqual([]);
     if (portable) await expect(readdir(lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });
     else expect(await readdir(lockDirectory)).toEqual([]);

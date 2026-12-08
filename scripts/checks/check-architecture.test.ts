@@ -32,7 +32,7 @@ test("AC3: legal groups and canonical public roots", () => {
         witness("packages/sdk/src/ui.ts", "packages/sdk/src/gameplay.ts"),
         witness("packages/authoring/src/project/read.ts", "packages/contracts/src/index.ts", {
           canonical: true,
-          spelling: "@geoplanetical-modkit/contracts",
+          spelling: "@geomodforge/contracts",
         }),
         witness("packages/runtime/src/preload/entry.ts", "packages/runtime/src/shared/value.ts"),
         witness("packages/sdk/tests/local.test.ts", "packages/sdk/src/index.ts", {
@@ -40,9 +40,7 @@ test("AC3: legal groups and canonical public roots", () => {
         }),
         witness("packages/sdk/tests/local.test.ts", "packages/sdk/package.json"),
       ],
-      new Map([
-        ["authoring", { dependencies: { "@geoplanetical-modkit/contracts": "workspace:*" } }],
-      ]),
+      new Map([["authoring", { dependencies: { "@geomodforge/contracts": "workspace:*" } }]]),
     ),
   ).toEqual([]);
 });
@@ -65,7 +63,7 @@ test("AC3: forbidden layer, group, realm and foreign private edges", () => {
 });
 
 function withTree(files: Record<string, string>, inspect: (root: string) => void): void {
-  const root = mkdtempSync(join(tmpdir(), "modkit-architecture-"));
+  const root = mkdtempSync(join(tmpdir(), "geomodforge-architecture-"));
   try {
     for (const [path, contents] of Object.entries(files)) write(root, path, contents);
     inspect(root);
@@ -83,7 +81,7 @@ function write(root: string, path: string, contents: string): void {
 
 function library(name: string, dependencies: Record<string, string> = {}): string {
   return JSON.stringify({
-    name: `@geoplanetical-modkit/${name}`,
+    name: `@geomodforge/${name}`,
     dependencies,
     exports: { ".": { import: "./dist/index.js", types: "./dist/index.d.ts" } },
   });
@@ -150,29 +148,28 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       "packages/sdk/src/ui.tsx":
         'import { project } from "./project.js"; export const ui = <div>{project}</div>;',
       "packages/sdk/tests/local.test.ts":
-        'import "@geoplanetical-modkit/sdk"; import "../package.json"; import "../src/project.js"; import "./helper.ts"; import "vitest";',
+        'import "@geomodforge/sdk"; import "../package.json"; import "../src/project.js"; import "./helper.ts"; import "vitest";',
       "packages/sdk/tests/helper.ts": "export const helper = 1;",
       "packages/contracts/package.json": library("contracts"),
       "packages/contracts/src/index.ts": 'export { id } from "./mod/identity.js";',
       "packages/contracts/src/mod/identity.ts": "export const id = 1;",
       "packages/authoring/package.json": library("authoring", {
-        "@geoplanetical-modkit/contracts": "workspace:*",
+        "@geomodforge/contracts": "workspace:*",
       }),
       "packages/authoring/src/index.ts": 'export { author } from "./project/author.js";',
       "packages/authoring/src/project/author.ts":
-        'export { id as author } from "@geoplanetical-modkit/contracts";',
+        'export { id as author } from "@geomodforge/contracts";',
       "packages/runtime/src/preload/entry.ts": 'import "../shared/shared.js";',
       "packages/runtime/src/shared/shared.ts": "export const shared = 1;",
       "packages/runtime/src/renderer/session.ts": "export type session = string;",
       "packages/adapter/src/reader.ts": 'import "fs"; import "@electron/asar";',
       "packages/adapter/package.json": JSON.stringify({
-        name: "@geoplanetical-modkit/adapter",
+        name: "@geomodforge/adapter",
         dependencies: {
-          "@geoplanetical-modkit/asar-source": "workspace:*",
+          "@geomodforge/asar-source": "workspace:*",
         },
       }),
-      "packages/adapter/src/release/binding-sources.ts":
-        'import "@geoplanetical-modkit/asar-source";',
+      "packages/adapter/src/release/binding-sources.ts": 'import "@geomodforge/asar-source";',
       "packages/bindings/package.json": library("bindings", { "@electron/asar": "4.3.4" }),
       "packages/bindings/src/index.ts": "export const generate = 1;",
       "packages/bindings/src/source/macos/path.ts": 'import "@electron/asar";',
@@ -190,8 +187,8 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       const cases = [
         [
           "packages/adapter/src/alternate.ts",
-          'import "@geoplanetical-modkit/bindings";',
-          "@geoplanetical-modkit/bindings",
+          'import "@geomodforge/bindings";',
+          "@geomodforge/bindings",
           "workspace-dependency",
         ],
         [
@@ -208,14 +205,14 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
         ],
         [
           "packages/adapter/src/sibling.ts",
-          'import "@geoplanetical-modkit/asar-source";',
-          "@geoplanetical-modkit/asar-source",
+          'import "@geomodforge/asar-source";',
+          "@geomodforge/asar-source",
           "workspace-dependency",
         ],
         [
           "packages/adapter/src/deep.ts",
-          'import "@geoplanetical-modkit/asar-source/archive/reader";',
-          "@geoplanetical-modkit/asar-source/archive/reader",
+          'import "@geomodforge/asar-source/archive/reader";',
+          "@geomodforge/asar-source/archive/reader",
           "foreign-private",
         ],
         [
@@ -295,12 +292,12 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
 test.each([
   [
     "cli",
-    '{"name":"@geoplanetical-modkit/cli","bin":{"geomodkit":"./dist/geomodkit.js"}}',
-    ["geomodkit.ts"],
+    '{"name":"@geomodforge/cli","bin":{"geomodforge":"./dist/geomodforge.js"}}',
+    ["geomodforge.ts"],
   ],
   [
     "runtime",
-    '{"name":"@geoplanetical-modkit/runtime"}',
+    '{"name":"@geomodforge/runtime"}',
     ["main/entry.ts", "preload/entry.ts", "renderer/entry.ts", "worker/entry.ts"],
   ],
 ] as const)("AC3: %s requires its source entries", (pkg, manifest, sources) => {
@@ -321,8 +318,8 @@ test.each([
   });
 });
 
-const contractsRoot = "@geoplanetical-modkit/contracts";
-const sdkRoot = "@geoplanetical-modkit/sdk";
+const contractsRoot = "@geomodforge/contracts";
+const sdkRoot = "@geomodforge/sdk";
 const contractsFiles = {
   "packages/contracts/package.json": library("contracts"),
   "packages/contracts/src/index.ts": "export type key = string;",
@@ -490,7 +487,7 @@ test("AC3: renderer and worker may import only SDK types", () => {
     {
       ...sdkFiles,
       "packages/runtime/package.json": JSON.stringify({
-        name: "@geoplanetical-modkit/runtime",
+        name: "@geomodforge/runtime",
         dependencies: { [sdkRoot]: "workspace:*" },
       }),
       "packages/runtime/src/main/entry.ts": "export {};",
@@ -594,7 +591,7 @@ test("SDK allows type-only web imports from its production dependency", () => {
 });
 
 test("qualification tooling may use only the contracts root type and its assigned groups", () => {
-  const contracts = "@geoplanetical-modkit/contracts";
+  const contracts = "@geomodforge/contracts";
   const selection = "scripts/qualification/selection.ts";
   withTree(
     {
@@ -604,7 +601,7 @@ test("qualification tooling may use only the contracts root type and its assigne
       }),
       "packages/contracts/package.json": library("contracts"),
       "packages/contracts/src/index.ts": "export type gameBuildKey = string;",
-      "packages/adapter/package.json": '{"name":"@geoplanetical-modkit/adapter"}',
+      "packages/adapter/package.json": '{"name":"@geomodforge/adapter"}',
       "packages/adapter/src/release/read-only-preflight.ts": "export {};",
       "scripts/check-preflight.ts": "export {};",
       [selection]: [

@@ -21,7 +21,7 @@ import {
 import { pathKey, realpath } from "../transaction/installer-lock.ts";
 import { workerStagePayload } from "./worker-stage-payload.ts";
 
-const payloadSha256 = "f382e6924e320c1ebef2590cadc6e9e0685768bf11ea36ff72375cf8110f53b6";
+const payloadSha256 = "456428cf6d53f083bc9b0a03759dd34ee468d42913f6d5c7b5615084cb636434";
 const blockSize = 4 * 1024 * 1024;
 
 export async function stageLooseWorker(target: checkedTarget, stageDir: stageDirectory) {

@@ -1,5 +1,5 @@
 {
-  "name": "geoplanetical-modkit",
+  "name": "geomodforge",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -43,11 +43,11 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@electron/asar": "4.3.4",
-    "@geoplanetical-modkit/contracts": "workspace:*",
+    "@geomodforge/contracts": "workspace:*",
     "@types/node": "24.19.4",
     "tsdown": "0.23.8",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
-    "@geoplanetical-modkit/bindings": "workspace:*"
+    "@geomodforge/bindings": "workspace:*"
   }
 }

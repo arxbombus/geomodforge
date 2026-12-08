@@ -191,10 +191,10 @@ importers:
       '@electron/asar':
         specifier: 4.3.4
         version: 4.3.4
-      '@geoplanetical-modkit/bindings':
+      '@geomodforge/bindings':
         specifier: workspace:*
         version: link:packages/bindings
-      '@geoplanetical-modkit/contracts':
+      '@geomodforge/contracts':
         specifier: workspace:*
         version: link:packages/contracts
       '@types/node':
@@ -215,10 +215,10 @@ importers:
 
   packages/adapter:
     dependencies:
-      '@geoplanetical-modkit/asar-source':
+      '@geomodforge/asar-source':
         specifier: workspace:*
         version: link:../asar-source
-      '@geoplanetical-modkit/contracts':
+      '@geomodforge/contracts':
         specifier: workspace:*
         version: link:../contracts
 
@@ -229,10 +229,10 @@ importers:
       '@electron/asar':
         specifier: 4.3.4
         version: 4.3.4
-      '@geoplanetical-modkit/asar-source':
+      '@geomodforge/asar-source':
         specifier: workspace:*
         version: link:../asar-source
-      '@geoplanetical-modkit/contracts':
+      '@geomodforge/contracts':
         specifier: workspace:*
         version: link:../contracts
 
@@ -249,10 +249,10 @@ importers:
 
   packages/runtime:
     dependencies:
-      '@geoplanetical-modkit/contracts':
+      '@geomodforge/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@geoplanetical-modkit/sdk':
+      '@geomodforge/sdk':
         specifier: workspace:*
         version: link:../sdk
       '@solidjs/web':
@@ -262,7 +262,7 @@ importers:
         specifier: 2.0.4
         version: 2.0.4
     devDependencies:
-      '@geoplanetical-modkit/bindings':
+      '@geomodforge/bindings':
         specifier: workspace:*
         version: link:../bindings
 

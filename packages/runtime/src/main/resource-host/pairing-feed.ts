@@ -14,7 +14,7 @@ type files = {
 
 export function pairingFeed(profile: string, files: files): openFeed {
   return (invitation, publish) => {
-    const directory = files.join(profile, "geomodkit-pairings", invitation.id);
+    const directory = files.join(profile, "geomodforge-pairings", invitation.id);
     files.createDirectory(directory);
     try {
       files.writeText(files.join(directory, "invitation.json"), JSON.stringify(invitation));

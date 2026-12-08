@@ -14,7 +14,7 @@ sources:
 
 The framework should let an author change a label, inject a widget, replace or remove one game page, add a new screen, edit or replace data catalogs, or add systems such as laws with population support or an original focus-tree framework. Follow the Paradox modding principles of editable reference data, predictable folder conventions, named lifecycle hooks and reusable systems. A total conversion should be able to select a new world, map, date, catalogs, systems and UI. A historical Earth scenario and a small fictional world are separate proofs of that goal. See [Data](data.md), [Lifecycle hooks](lifecycle.md) and [Scenarios and total conversions](total-conversions.md).
 
-There is one player-facing install for the ModKit runtime. A compatible Workshop mod is a compiled package that appears in the game's **Manage Mods** screen and participates in the same activation and dependency decisions as other mods. Author tools run on the author's machine. Keep the game's navigation, rendering shell and simulation process in place. Insert a renderer bridge and a simulation adapter at verified integration points and prefer native extension points when they cover the required behavior.
+There is one player-facing install for the Geo ModForge runtime. A compatible Workshop mod is a compiled package that appears in the game's **Manage Mods** screen and participates in the same activation and dependency decisions as other mods. Author tools run on the author's machine. Keep the game's navigation, rendering shell and simulation process in place. Insert a renderer bridge and a simulation adapter at verified integration points and prefer native extension points when they cover the required behavior.
 
 ## Composition and performance
 

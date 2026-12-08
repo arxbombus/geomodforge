@@ -1,7 +1,7 @@
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-import { generateBindings } from "@geoplanetical-modkit/bindings";
+import { generateBindings } from "@geomodforge/bindings";
 import { fixtureLayout, masterName, rejectBackup } from "./qualification/paths.ts";
 import { decodeVerified } from "./qualification/selection.ts";
 

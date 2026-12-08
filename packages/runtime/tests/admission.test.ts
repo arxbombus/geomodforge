@@ -10,11 +10,11 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
     runtimeRange: "0.0.0",
     requiredCapabilities: [],
     optionalCapabilities: ["treasury"],
-    roles: [{ role: "renderer-entry", path: "modkit/ui.js" }],
+    roles: [{ role: "renderer-entry", path: "geomodforge/ui.js" }],
   });
   const rows = ["good", "bad", "ordinary"].map((id) => {
     const source = { kind: "local" as const, folder: id };
-    const data = id === "ordinary" ? {} : { "modkit-package": "modkit/package.json" };
+    const data = id === "ordinary" ? {} : { "geomodforge-package": "geomodforge/package.json" };
     return {
       row: { id, version: "1.0.0", source, status: "active", code: true, fingerprint: id },
       candidate: {
@@ -37,7 +37,7 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
         source: id,
         data: (id === "ordinary"
           ? {}
-          : { "modkit-package": id === "bad" ? "{" : descriptor }) as Record<string, string>,
+          : { "geomodforge-package": id === "bad" ? "{" : descriptor }) as Record<string, string>,
       },
     };
   });
@@ -69,7 +69,7 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
   const first = input.scripts[0];
   if (!first) throw new Error("Missing fixture");
   first.source = "changed";
-  first.data["modkit-package"] = "{}";
+  first.data["geomodforge-package"] = "{}";
   const decision = await decideLaunch(capture, policy);
   original[0] = 9;
   expect(decision.ordinary).toEqual([input.scripts[2]]);
@@ -86,7 +86,7 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
     { sdkRange: "9.0.0" },
     { runtimeRange: "9.0.0" },
   ]) {
-    first.data["modkit-package"] = JSON.stringify({
+    first.data["geomodforge-package"] = JSON.stringify({
       ...JSON.parse(descriptor),
       ...constraint,
     });
@@ -108,7 +108,7 @@ test("native consent confirms explicitly and atomically persists scoped changes"
       status: "approval-required" as const,
     },
   };
-  const path = "profile/geomodkit-renderer-approvals.json";
+  const path = "profile/geomodforge-renderer-approvals.json";
   const temporary = `${path}.tmp`;
   const file = new Map([[path, "{"]]);
   const rename = vi.fn((from: string, to: string) => {

@@ -1,4 +1,4 @@
-import type { campaignKey, modSessionKey } from "@geoplanetical-modkit/contracts";
+import type { campaignKey, modSessionKey } from "@geomodforge/contracts";
 import { once, retire } from "../../shared/dispose.js";
 
 type connection = { id: string };

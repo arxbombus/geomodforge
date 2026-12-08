@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { windows } from "../../../../scripts/test-support/platform-gates.ts";
 import { inspectGameState } from "../../src/platform/windows/game-state.ts";
 import { refusal } from "../../src/shared/install-errors.ts";
 import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
@@ -53,7 +54,6 @@ vi.mock("../../src/platform/install-platform.ts", async (original) => {
   return { selectInstallPlatform: () => platform.selectInstallPlatform() ?? portable() };
 });
 
-const windows = test.runIf(process.platform === "win32");
 const roots: string[] = [];
 afterEach(async () => {
   vi.resetAllMocks();
@@ -63,7 +63,7 @@ afterEach(async () => {
 
 async function setup(usePortable = true) {
   if (usePortable) portable.mockReturnValue({ inspectGameState });
-  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-transaction-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-transaction-"));
   roots.push(root);
   const gameRoot = join(root, "game");
   const { paths, profile } = await fixture({ gameRoot, manifestPath: join(root, "manifest.acf") });
@@ -90,7 +90,7 @@ windows("denies junction escapes and master descendants before lock setup", asyn
   await symlink(paths.gameRoot, alias, "junction");
   vi.stubEnv("TEMP", temp);
   vi.stubEnv("TMP", temp);
-  vi.stubEnv("GEOMODKIT_SPECIMEN_ROOT", specimen);
+  vi.stubEnv("GEOMODFORGE_SPECIMEN_ROOT", specimen);
   for (const gameRoot of [alias, master]) {
     expect(await withInstallTarget({ ...paths, gameRoot }, use, options)).toMatchObject({
       reason: "target-out-of-scope",
@@ -239,7 +239,7 @@ test("refuses an unwritable canonical parent and releases the lock", async () =>
   const { paths, options, use } = await setup();
   const parent = join(paths.gameRoot, "resources");
   openOverride.mockImplementation((path, flags) => {
-    if (flags === "wx" && String(path).startsWith(join(parent, ".geomodkit-"))) {
+    if (flags === "wx" && String(path).startsWith(join(parent, ".geomodforge-"))) {
       return Promise.reject(Object.assign(new Error("access denied"), { code: "EACCES" }));
     }
   });
@@ -315,7 +315,7 @@ windows(
     const destination = join(root, "redirected");
     await mkdir(base);
     await mkdir(destination);
-    await symlink(destination, join(base, "geomodkit-installer-locks"), "junction");
+    await symlink(destination, join(base, "geomodforge-installer-locks"), "junction");
     expect(await withInstallerLock(paths.gameRoot, use, undefined, base)).toMatchObject({
       reason: "lock-unavailable",
     });

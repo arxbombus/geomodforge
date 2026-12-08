@@ -7,6 +7,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
+import { windows } from "../../../../scripts/test-support/platform-gates.ts";
 import { inspectGameState } from "../../src/platform/windows/game-state.ts";
 import { workerEntryPath } from "../../src/release/worker-entry.ts";
 import { InputChanged, refusal } from "../../src/shared/install-errors.ts";
@@ -42,7 +43,6 @@ vi.mock("../../src/platform/install-platform.ts", async (original) => {
   return { selectInstallPlatform: () => platform.selectInstallPlatform() ?? hooks.portable() };
 });
 
-const windows = test.runIf(process.platform === "win32");
 const roots: string[] = [];
 const hash = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 const actual = await vi.importActual<typeof fs>("node:fs/promises");
@@ -53,7 +53,7 @@ afterEach(async () => {
 });
 
 async function setup(portable = process.platform !== "win32", padded = false) {
-  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "geomodkit-journal-"));
+  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "geomodforge-journal-"));
   roots.push(root);
   const { paths, profile } = await fixture(
     {
@@ -153,7 +153,7 @@ test("flushes every owned file before publication and retains earlier transactio
   const synced = new Set<string>();
   hooks.open.mockImplementation(async (...args: Parameters<typeof fs.open>) => {
     const file = await actual.open(...args);
-    if (args[1] === "wx" && String(args[0]).includes(".geomodkit-transaction-")) {
+    if (args[1] === "wx" && String(args[0]).includes(".geomodforge-transaction-")) {
       const sync = file.sync.bind(file);
       file.sync = async () => {
         await sync();
@@ -194,7 +194,7 @@ windows(
         TMP: data.root,
         TEMP: data.root,
         APPDATA: data.root,
-        GEOMODKIT_SPECIMEN_ROOT: "",
+        GEOMODFORGE_SPECIMEN_ROOT: "",
       },
       execArgv: [],
     });
@@ -308,7 +308,7 @@ test.each(["flush", "space", "rename", "collision", "drift"] as const)(
     expect(outcome).toMatchObject({ status: "refused", ...expected[failure] });
     await data.verifyLock();
     const directories = (await fs.readdir(data.paths.gameRoot)).filter((name) =>
-      name.startsWith(".geomodkit-"),
+      name.startsWith(".geomodforge-"),
     );
     if (sentinel && transaction) {
       expect(directories).toEqual([basename(transaction)]);
@@ -335,44 +335,42 @@ for (const [fault, expected] of [
   ["EBADF", "sync directory"],
   ["close EIO", "close file"],
 ] as const) {
-  test.runIf(fault !== "EPERM" || process.platform === "win32")(
-    `handles directory flush outcome ${fault}`,
-    async () => {
-      const data = await setup();
-      hooks.open.mockImplementation((path: string, flags: string) => {
-        if (path !== data.paths.gameRoot || flags !== "r") return;
-        if (fault === "EACCES") throw ioError(fault);
-        return {
-          sync: async () => {
-            if (fault === "EBADF" || fault === "EPERM") throw ioError(fault);
-          },
-          close: async () => {
-            if (fault === "close EIO") throw ioError("EIO");
-          },
-        };
+  const run = fault === "EPERM" ? windows : test;
+  run(`handles directory flush outcome ${fault}`, async () => {
+    const data = await setup();
+    hooks.open.mockImplementation((path: string, flags: string) => {
+      if (path !== data.paths.gameRoot || flags !== "r") return;
+      if (fault === "EACCES") throw ioError(fault);
+      return {
+        sync: async () => {
+          if (fault === "EBADF" || fault === "EPERM") throw ioError(fault);
+        },
+        close: async () => {
+          if (fault === "close EIO") throw ioError("EIO");
+        },
+      };
+    });
+    const outcome = await data.prepare();
+    if (expected === "record") {
+      expect(outcome).toMatchObject({
+        record: { state: "prepared" },
+        directorySyncLimitations: expect.arrayContaining([
+          { path: data.paths.gameRoot, code: "EPERM" },
+        ]),
       });
-      const outcome = await data.prepare();
-      if (expected === "record") {
-        expect(outcome).toMatchObject({
-          record: { state: "prepared" },
-          directorySyncLimitations: expect.arrayContaining([
-            { path: data.paths.gameRoot, code: "EPERM" },
-          ]),
-        });
-      } else {
-        expect(outcome).toMatchObject({
-          reason: "stage-failed",
-          path: data.paths.gameRoot,
-          operation: expected,
-          detail: fault === "close EIO" ? "EIO" : fault,
-        });
-        expect(
-          (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
-        ).toEqual([]);
-      }
-      await data.verifyLock();
-    },
-  );
+    } else {
+      expect(outcome).toMatchObject({
+        reason: "stage-failed",
+        path: data.paths.gameRoot,
+        operation: expected,
+        detail: fault === "close EIO" ? "EIO" : fault,
+      });
+      expect(
+        (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodforge-")),
+      ).toEqual([]);
+    }
+    await data.verifyLock();
+  });
 }
 
 test.each(["root replacement", "journal disappearance", "journal EIO", "root EIO"] as const)(
@@ -500,7 +498,7 @@ test.each(["ENOSPC", "growth", "ENOENT", "ENOTDIR"] as const)(
       expect("cause" in outcome && outcome.cause).toBe(cause);
     }
     expect(
-      (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
+      (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodforge-")),
     ).toEqual([]);
     await data.verifyLock();
     const current = await Promise.all(
@@ -535,7 +533,7 @@ test("preserves a directory close fault before journal publication", async () =>
   expect(outcome).not.toHaveProperty("journalPath");
   expect(
     (await fs.readdir(data.paths.gameRoot)).filter((name) =>
-      name.startsWith(".geomodkit-transaction-"),
+      name.startsWith(".geomodforge-transaction-"),
     ),
   ).toEqual([]);
   await data.verifyLock();
@@ -568,7 +566,7 @@ test("refuses EPERM from directory sync on an unsupported install host", async (
     vi.unstubAllGlobals();
   }
   expect(
-    (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodkit-")),
+    (await fs.readdir(data.paths.gameRoot)).filter((name) => name.startsWith(".geomodforge-")),
   ).toEqual([]);
   await data.verifyLock();
 });

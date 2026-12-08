@@ -2,7 +2,7 @@
 
 type: Reference
 title: Engineering guide
-description: Module ownership, dependency layers and the review bar for ModKit implementation.
+description: Module ownership, dependency layers and the review bar for Geo ModForge implementation.
 status: stable
 
 ---

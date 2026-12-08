@@ -213,7 +213,7 @@ async function setup(root: string, platform: profileName) {
     }
   });
   hooks.directory.mockImplementation((prefix) =>
-    prefix === join(gameRoot, ".geomodkit-transaction-")
+    prefix === join(gameRoot, ".geomodforge-transaction-")
       ? fs.mkdir(directory, { mode: 0o700 }).then(() => directory)
       : undefined,
   );
@@ -317,7 +317,7 @@ async function setup(root: string, platform: profileName) {
 export type specimen = Awaited<ReturnType<typeof setup>>;
 
 export async function withSpecimen(platform: profileName, run: (image: specimen) => Promise<void>) {
-  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "geomodkit-format-"));
+  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "geomodforge-format-"));
   try {
     await run(await setup(root, platform));
   } finally {

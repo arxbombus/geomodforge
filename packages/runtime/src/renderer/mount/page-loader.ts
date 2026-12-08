@@ -1,5 +1,5 @@
-import type { compiledEntry } from "@geoplanetical-modkit/contracts";
-import type { pageDefinition } from "@geoplanetical-modkit/sdk";
+import type { compiledEntry } from "@geomodforge/contracts";
+import type { pageDefinition } from "@geomodforge/sdk";
 import { render } from "@solidjs/web";
 import type { roleView } from "../../shared/generation-wire.js";
 
@@ -15,10 +15,10 @@ export async function loadPage(parent: HTMLElement, view: roleView, importPage: 
     const module = await importPage(view.script);
     let page: pageDefinition | undefined;
     module.register((value) => {
-      if (page) throw new Error("Duplicate ModKit page registration");
+      if (page) throw new Error("Duplicate Geo ModForge page registration");
       page = value;
     });
-    if (!page) throw new Error("Missing ModKit page registration");
+    if (!page) throw new Error("Missing Geo ModForge page registration");
     const { component } = page;
     parent.append(container);
     if (view.style) {
@@ -27,7 +27,7 @@ export async function loadPage(parent: HTMLElement, view: roleView, importPage: 
       link.href = view.style;
       await new Promise<void>((resolve, reject) => {
         link.onload = () => resolve();
-        link.onerror = () => reject(new Error("Unable to load the ModKit stylesheet"));
+        link.onerror = () => reject(new Error("Unable to load the Geo ModForge stylesheet"));
         shadow.prepend(link);
       });
     }

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 
 // The UUIDv4 name is reserved by the exclusive-create writability probe.
 const probeName =
-  /^\.geomodkit-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^\.geomodforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function findInterruptedProbe(members: Iterable<string>) {
   for (const parent of new Set(Array.from(members, (member) => dirname(member)))) {

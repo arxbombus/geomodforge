@@ -105,7 +105,7 @@ async function resolveGameRoot(
     }
     if (!identity.isDirectory()) return refusal("missing-input", gameRoot, "Expected a directory.");
     const temp = await realpath(tmpdir());
-    const configured = process.env.GEOMODKIT_SPECIMEN_ROOT;
+    const configured = process.env.GEOMODFORGE_SPECIMEN_ROOT;
     const specimen = configured ? await realpath(configured) : undefined;
     const inSpecimen = specimen !== undefined && inside(specimen, gameRoot);
     const master =
@@ -287,7 +287,7 @@ export async function withInstallTarget<T, R = never>(
   }
 
   async function probeParent(parent: string) {
-    const path = join(parent, options.probeName?.() ?? `.geomodkit-${randomUUID()}`);
+    const path = join(parent, options.probeName?.() ?? `.geomodforge-${randomUUID()}`);
     try {
       await probeDirectory(path);
     } catch (error) {
@@ -695,7 +695,7 @@ export async function withStageDirectory<T>(
       operation = "create stage directory";
     }
     path = await mkdtemp(
-      join(target.gameRoot, `.geomodkit-${kind === "recovery" ? "stage" : kind}-`),
+      join(target.gameRoot, `.geomodforge-${kind === "recovery" ? "stage" : kind}-`),
     );
     operation = "verify stage directory";
     identity = await checkDirectory();

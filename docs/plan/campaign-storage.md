@@ -21,7 +21,7 @@ The simulation worker owns the live campaign. The renderer has a session client 
 | --- | --- | --- |
 | Local UI, such as a search field | Solid component | The mounted view. |
 | Selected exchange or scratch layout | Renderer session | Can survive navigation and compatible hot reload. |
-| Preferred layout or key binding | Per-player ModKit preferences | Across campaigns on that profile. |
+| Preferred layout or key binding | Per-player Geo ModForge preferences | Across campaigns on that profile. |
 | Completed focuses or a one-time news flag | Owner mod in the worker | Saved with the campaign. |
 | Solved day-zero economy | Checkpoint cache | Reused for matching scenario inputs. See [Data](data.md#day-zero-economy-checkpoint). |
 
@@ -29,12 +29,12 @@ In the scratch test `layoutToggle` is a renderer-supplied element prop. The edit
 
 ## Key decisions
 
-Use the native capture and restore path when the adapter can enroll ModKit state safely. Add typed defaults, JSON validation, a state schema version, and explicit migration functions. Validate on the worker at the owning mod's serialization boundary. Keep saved data compact and store stable IDs and authored values. Recompute caches and derived values as needed. Commit gameplay effects and their saved completion records consistently in the native worker.
+Use the native capture and restore path when the adapter can enroll Geo ModForge state safely. Add typed defaults, JSON validation, a state schema version, and explicit migration functions. Validate on the worker at the owning mod's serialization boundary. Keep saved data compact and store stable IDs and authored values. Recompute caches and derived values as needed. Commit gameplay effects and their saved completion records consistently in the native worker.
 
 ## Details
 
 Browse the [detail index](campaign-storage/index.md).
 
 - [Native save path](campaign-storage/native-save-path.md) describes the GEOSAV container and native mod state lifecycle.
-- [Proposed ModKit storage contract](campaign-storage/storage-contract.md) covers inter-mod access, compatibility, and persistence tests.
+- [Proposed Geo ModForge storage contract](campaign-storage/storage-contract.md) covers inter-mod access, compatibility, and persistence tests.
 - [Ownership at the first engine boundary](campaign-storage/engine-boundary.md) describes worker enrollment, staged migrations, and save recovery verification.

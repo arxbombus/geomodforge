@@ -8,5 +8,5 @@ export function install(
   bridge: { exposeInMainWorld(name: string, api: exposedBridge): void },
   ipc: ipcPort,
 ) {
-  bridge.exposeInMainWorld("geomodkit", hostBridge(ipc));
+  bridge.exposeInMainWorld("geomodforge", hostBridge(ipc));
 }

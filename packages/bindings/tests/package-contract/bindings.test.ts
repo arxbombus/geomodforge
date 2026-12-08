@@ -4,8 +4,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateBindings } from "@geoplanetical-modkit/bindings";
-import { macBuild, macHeader } from "@geoplanetical-modkit/contracts";
+import { generateBindings } from "@geomodforge/bindings";
+import { macBuild, macHeader } from "@geomodforge/contracts";
 import { expect, test } from "vitest";
 
 test("imports the built named root", async () => {
@@ -17,13 +17,13 @@ test("imports the built named root", async () => {
 test("checks the built declarations from a strict external consumer", () => {
   const root = mkdtempSync(join(tmpdir(), "binding-consumer-"));
   try {
-    const scope = join(root, "node_modules", "@geoplanetical-modkit");
+    const scope = join(root, "node_modules", "@geomodforge");
     mkdirSync(scope, { recursive: true });
     symlinkSync(fileURLToPath(new URL("../../", import.meta.url)), join(scope, "bindings"), "dir");
     writeFileSync(
       join(root, "consumer.mts"),
       `
-import { generateBindings, type bindingGroup, type bindingPack, type generationInputs } from "@geoplanetical-modkit/bindings";
+import { generateBindings, type bindingGroup, type bindingPack, type generationInputs } from "@geomodforge/bindings";
 export async function consume(input: generationInputs): Promise<bindingPack<bindingGroup> | undefined> {
   const result = await generateBindings(input);
   return result.kind === "ok" ? result.value.pack : undefined;

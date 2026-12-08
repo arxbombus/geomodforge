@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const fixtures = "D:/geomodkit-fixtures";
+const fixtures = "D:/geomodforge-fixtures";
 const master = path.join(fixtures, "master-1.2.2-27160664");
 const inventory = `${master}.sha256`;
 const evidenceBase = fileURLToPath(
@@ -30,7 +30,7 @@ function fail(target, reason) {
 function windowsInspect(targets, trees = []) {
   const script = `
     $ErrorActionPreference = 'Stop'
-    $inputData = $env:GEOMODKIT_INSPECT | ConvertFrom-Json
+    $inputData = $env:GEOMODFORGE_INSPECT | ConvertFrom-Json
     function Inspect-Path($itemPath, $walk) {
       try { $item = Get-Item -LiteralPath $itemPath -Force }
       catch [System.Management.Automation.ItemNotFoundException] { return }
@@ -48,7 +48,7 @@ function windowsInspect(targets, trees = []) {
   `;
   try {
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      env: { ...process.env, GEOMODKIT_INSPECT: JSON.stringify({ targets, trees }) },
+      env: { ...process.env, GEOMODFORGE_INSPECT: JSON.stringify({ targets, trees }) },
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
     });

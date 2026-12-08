@@ -1,4 +1,4 @@
-import type { result } from "@geoplanetical-modkit/contracts";
+import type { result } from "@geomodforge/contracts";
 import { resolveMappings } from "./discovery/resolve-mappings.js";
 import { type generatedBindings, packBindings } from "./emission/pack.js";
 import { availability } from "./emission/report.js";

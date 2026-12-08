@@ -6,7 +6,7 @@ import {
   readAsar as readArchive,
   readCheckedPacked,
   readRange,
-} from "@geoplanetical-modkit/asar-source";
+} from "@geomodforge/asar-source";
 import { checkValue } from "../shared/install-errors.ts";
 import type { releaseProfile } from "./release-profile.ts";
 import { workerEntryPath } from "./worker-entry.ts";

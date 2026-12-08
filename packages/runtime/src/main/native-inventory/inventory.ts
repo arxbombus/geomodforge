@@ -1,4 +1,4 @@
-import { reservedDescriptorKey } from "@geoplanetical-modkit/contracts";
+import { reservedDescriptorKey } from "@geomodforge/contracts";
 
 import type { inventoryRecord, manifest, nativeScript } from "../../shared/inventory-record.js";
 

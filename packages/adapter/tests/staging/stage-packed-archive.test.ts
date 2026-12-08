@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { extractFile, getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
+import { macosArm64, windows } from "../../../../scripts/test-support/platform-gates.ts";
 import * as signatureTools from "../../src/platform/macos/code-signature.ts";
 import { workerEntryPath } from "../../src/release/worker-entry.ts";
 import { stagePackedArchive } from "../../src/staging/stage-packed-archive.ts";
@@ -37,7 +38,6 @@ vi.mock("node:fs/promises", async (original) => {
   };
 });
 
-const windows = test.runIf(process.platform === "win32");
 const roots: string[] = [];
 afterEach(async () => {
   redirect.mockReset();
@@ -47,7 +47,7 @@ afterEach(async () => {
 const hash = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 
 async function setup(settings?: Parameters<typeof fixture>[1]) {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-stage-test-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-stage-test-"));
   roots.push(root);
   const { paths, profile } = await fixture(
     { gameRoot: join(root, "game"), manifestPath: join(root, "manifest.acf") },
@@ -136,7 +136,7 @@ test("independently resolves exact replacements and verifies archive and block h
     ] as const) {
       const path = packedPaths[index];
       const source = extractFile(archive, path);
-      const expected = Buffer.concat([source, Buffer.from(`\n/* geomodkit-stage-${tag} */`)]);
+      const expected = Buffer.concat([source, Buffer.from(`\n/* geomodforge-stage-${tag} */`)]);
       expect(verifyEntry(staged.path, path).equals(expected)).toBe(true);
     }
     const renderer = statFile(staged.path, packedPaths[2]);
@@ -517,12 +517,10 @@ test("unwraps an exclusive-create failure caught outside a stager", async () => 
   await cleaned();
 });
 
-test
-  .runIf(process.platform === "darwin" && process.arch === "arm64")
-  .each(["before open", "at stream creation", "unchanged control"] as const)(
+macosArm64.each(["before open", "at stream creation", "unchanged control"] as const)(
   "stages through the locked descriptor: %s",
   async (scenario) => {
-    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-stage-locked-"));
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-stage-locked-"));
     roots.push(root);
     const { gameRoot, manifestPath, profile, files } = await createMacInstallImage(root);
     const archive = join(gameRoot, profile.asar.path);

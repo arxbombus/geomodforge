@@ -15,24 +15,24 @@ sources:
 
 Gate A proves one named page per mod. The slots, editable pages, shared controls and shortcuts below are later proposals.
 
-Use Solid 2 TSX to author UI within the existing Electron renderer. JSX is a compiler transform that resolves to the Solid runtime and DOM. Authors can use ordinary HTML elements, reusable components and game actions through the SDK. `geo.page` can still be a useful native path for limited game-rendered data blocks. ModKit adds a path for fully authored game UI.
+Use Solid 2 TSX to author UI within the existing Electron renderer. JSX is a compiler transform that resolves to the Solid runtime and DOM. Authors can use ordinary HTML elements, reusable components and game actions through the SDK. `geo.page` can still be a useful native path for limited game-rendered data blocks. Geo ModForge adds a path for fully authored game UI.
 
 | Author intent | Proposed surface | Runtime behavior |
 | --- | --- | --- |
 | Add UI | Contribute a component at a named slot or a supported section boundary. | Mount inside the active native or replacement layout and dispose it with that layout. |
 | Change a layout | Supply an editable replacement for a named page, or use a supported section operation for a targeted change. | Keep the existing game route and make the chosen owner responsible for its contents. |
-| Add a screen or window | Register a named route with a component and a navigation or shortcut entry. | Use a game-owned mount surface and ModKit lifecycle, including focus return and dismissal. |
+| Add a screen or window | Register a named route with a component and a navigation or shortcut entry. | Use a game-owned mount surface and Geo ModForge lifecycle, including focus return and dismissal. |
 
 Removing a page or native section requires an explicit supported target and predictable navigation fallback. Offer replacement and removal per named scope as verified adapters become available. Resolve whole-page claims explicitly in the mod manager when more than one enabled mod supplies a replacement. Multiple widgets can use the same compatible slot in deterministic order. An intentionally omitted slot produces an attributed diagnostic for affected mods.
 
 ## A complete editable screen
 
-Geoplanetical 1.2.2 builds the Stock Market markup inside its renderer bundle. It has a native `stocks` route under Finance and a market-picker container. Give supported pages a working, inspectable TSX template that becomes the actual render source when selected. This is the ModKit equivalent of editing a Paradox `.gui` layout. Publish base layouts and supported identifiers by game version together with editable sources. Keep equivalent native controls working on templates that claim full behavior coverage. The experimental Stock Market replacement is intentionally read-only.
+Geoplanetical 1.2.2 builds the Stock Market markup inside its renderer bundle. It has a native `stocks` route under Finance and a market-picker container. Give supported pages a working, inspectable TSX template that becomes the actual render source when selected. This is the Geo ModForge equivalent of editing a Paradox `.gui` layout. Publish base layouts and supported identifiers by game version together with editable sources. Keep equivalent native controls working on templates that claim full behavior coverage. The experimental Stock Market replacement is intentionally read-only.
 
 The hypothetical registry below shows the registrations separately within the same sketch. A badge-only mod would ship the slot contribution, and a page replacement could be shipped by a different mod.
 
 ```ts
-import { defineUi } from "@geoplanetical-modkit/sdk";
+import { defineUi } from "@geomodforge/sdk";
 import StockMarketPage from "./stock-market-page";
 import TreasuryBadge from "./treasury-badge";
 import { routes } from "./routes";
@@ -55,8 +55,8 @@ export default defineUi({
 ```
 
 ```tsx
-import { Slot, useStockMarket } from "@geoplanetical-modkit/sdk";
-import { Select } from "@geoplanetical-modkit/components";
+import { Slot, useStockMarket } from "@geomodforge/sdk";
+import { Select } from "@geomodforge/components";
 import { Listings, CompanyDetails } from "./market-widgets";
 
 export default function StockMarketPage() {

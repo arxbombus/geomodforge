@@ -7,7 +7,7 @@ status: draft
 sources:
 
 - id: scratch-bridge
-  resource: "Local ModKit playground/installed, especially patch_game.py, main.cjs, renderer.tsx, stock-market.tsx and worker-hook.js."
+  resource: "Local Geo ModForge playground/installed, especially patch_game.py, main.cjs, renderer.tsx, stock-market.tsx and worker-hook.js."
 - id: installed-game
   resource: "Geoplanetical 1.2.2 renderer, Electron main and preload, native simulation host and mod registry."
 

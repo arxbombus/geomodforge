@@ -13,7 +13,7 @@ sources:
 
 # Ownership at the first engine boundary
 
-A format-3 ModKit worker enters the same nQA/sQA pipeline as ordinary code mods. In the 27160664 worker, pla creates an entry keyed by mod ID with modVersion, rng, state and inbox; sQA clones saved state for the sandbox, calls start for a fresh owner, and calls load for a version change. Build framework persistence on this entry. Reserve an explicit, namespaced schema envelope inside the owner's JSON state. Keep the provider's own definition IDs in it (for example, a focus tree's completed node IDs), and keep a submod's optional content definitions in the content inventory. Other mods receive immutable snapshots or invoke declared provider commands. Ordinary module variables and DOM/view subscription state die with the campaign.
+A format-3 Geo ModForge worker enters the same nQA/sQA pipeline as ordinary code mods. In the 27160664 worker, pla creates an entry keyed by mod ID with modVersion, rng, state and inbox; sQA clones saved state for the sandbox, calls start for a fresh owner, and calls load for a version change. Build framework persistence on this entry. Reserve an explicit, namespaced schema envelope inside the owner's JSON state. Keep the provider's own definition IDs in it (for example, a focus tree's completed node IDs), and keep a submod's optional content definitions in the content inventory. Other mods receive immutable snapshots or invoke declared provider commands. Ordinary module variables and DOM/view subscription state die with the campaign.
 
 Gate A verifies campaign and owner turnover. Gate D adds per-owner persistence and required-provider checks on reopen. Gate G adds world and scenario compatibility. Preserve the original save on incompatible load.
 

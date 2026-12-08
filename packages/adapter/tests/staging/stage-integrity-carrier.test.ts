@@ -46,7 +46,7 @@ async function setup(
   edit?: (bytes: Buffer) => Buffer | undefined,
   portable = process.platform !== "win32",
 ) {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodkit-carrier-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-carrier-"));
   roots.push(root);
   const { paths, profile } = await fixture({
     gameRoot: join(root, "game"),
@@ -85,7 +85,7 @@ async function setup(
     expect(await hashes()).toEqual([hash(replacement), ...before.slice(1)]);
     if (!collision) {
       expect(
-        (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodkit-stage-")),
+        (await readdir(paths.gameRoot)).filter((entry) => entry.startsWith(".geomodforge-stage-")),
       ).toEqual([]);
     }
     if (portable) await expect(readdir(lockDirectory)).rejects.toMatchObject({ code: "ENOENT" });

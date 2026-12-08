@@ -52,13 +52,13 @@ export async function withInstallerLock<T>(
   directory?: string,
   tempBase = tmpdir(),
 ) {
-  const lockDirectory = directory ?? join(tempBase, "geomodkit-installer-locks");
+  const lockDirectory = directory ?? join(tempBase, "geomodforge-installer-locks");
   const name = `${createHash("sha256").update(pathKey(root)).digest("hex")}.lock`;
   let path = join(lockDirectory, name);
   try {
     const expected =
       directory === undefined
-        ? join(await realpath(tempBase), "geomodkit-installer-locks")
+        ? join(await realpath(tempBase), "geomodforge-installer-locks")
         : undefined;
     await mkdir(lockDirectory, { recursive: true });
     const resolved = await realpath(lockDirectory);

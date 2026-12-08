@@ -1,14 +1,14 @@
 {
-  "name": "@geoplanetical-modkit/runtime",
+  "name": "@geomodforge/runtime",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@geoplanetical-modkit/bindings": "workspace:*"
+    "@geomodforge/bindings": "workspace:*"
   },
   "dependencies": {
-    "@geoplanetical-modkit/contracts": "workspace:*",
-    "@geoplanetical-modkit/sdk": "workspace:*",
+    "@geomodforge/contracts": "workspace:*",
+    "@geomodforge/sdk": "workspace:*",
     "@solidjs/web": "2.0.4",
     "solid-js": "2.0.4"
   }

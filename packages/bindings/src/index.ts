@@ -3,7 +3,7 @@ export type {
   bindingHook,
   bindingPack,
   bindingReport,
-} from "@geoplanetical-modkit/contracts";
+} from "@geomodforge/contracts";
 export {
   type bindingCode,
   generateBindings,

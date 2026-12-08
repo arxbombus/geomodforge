@@ -3,8 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { bootstrapSelectors, treasurySelectors } from "@geoplanetical-modkit/bindings";
-import { type bindingGroup, type bindingSlot, macBuild } from "@geoplanetical-modkit/contracts";
+import { bootstrapSelectors, treasurySelectors } from "@geomodforge/bindings";
+import { type bindingGroup, type bindingSlot, macBuild } from "@geomodforge/contracts";
 import { expect, test, vi } from "vitest";
 
 const realms = ["main", "preload", "renderer", "worker"] as const;
@@ -18,7 +18,7 @@ test.each(realms)("loads the %s classic entry in isolation", async (realm) => {
   const output = JSON.parse(
     await readFile(new URL(`../../dist/${realm}.json`, import.meta.url), "utf8"),
   ) as output;
-  const entry = runInNewContext(`${output.code}\n__geomodkit_${realm}`);
+  const entry = runInNewContext(`${output.code}\n__geomodforge_${realm}`);
   expect(entry.label).toEqual({
     realm,
     key: { build: macBuild, generatorRevision: "3", bindingSchemaVersion: 1 },
@@ -63,10 +63,10 @@ async function exerciseManager(preload: output, renderer: output) {
   };
   let inventory: (typeof row)[] = [];
   let pendingList: Promise<void> | undefined;
-  const script = "geomodkit://ui/lease/ui.js";
+  const script = "geomodforge://ui/lease/ui.js";
   const invoke = vi.fn(async (channel: string) => {
     switch (channel) {
-      case "geomodkit:runtime:list":
+      case "geomodforge:runtime:list":
         if (pendingList) await pendingList;
         return inventory.map(({ id, version, rowKey }) => ({
           id,
@@ -75,19 +75,19 @@ async function exerciseManager(preload: output, renderer: output) {
           handle: "row",
           status,
         }));
-      case "geomodkit:runtime:subscribe":
+      case "geomodforge:runtime:subscribe":
         return "subscription";
-      case "geomodkit:runtime:view":
+      case "geomodforge:runtime:view":
         return { handle: "row", revision: 0, pairing: null, script, unavailable: [] };
       default:
         return true;
     }
   });
-  const window = { document, addEventListener: vi.fn(), geomodkit: undefined as unknown };
+  const window = { document, addEventListener: vi.fn(), geomodforge: undefined as unknown };
   runInNewContext(preload.snippets["preload-desktop"] ?? "", {
     contextBridge: {
       exposeInMainWorld: (_key: string, api: unknown) => {
-        window.geomodkit = api;
+        window.geomodforge = api;
       },
     },
     ipcRenderer: { invoke, on: vi.fn(), removeListener: vi.fn() },
@@ -135,7 +135,7 @@ async function exerciseManager(preload: output, renderer: output) {
     const actionCount = () =>
       invoke.mock.calls.filter(
         ([channel]) =>
-          channel === "geomodkit:runtime:approve" || channel === "geomodkit:runtime:withdraw",
+          channel === "geomodforge:runtime:approve" || channel === "geomodforge:runtime:withdraw",
       ).length;
     const before = actionCount();
     try {
@@ -151,22 +151,22 @@ async function exerciseManager(preload: output, renderer: output) {
     expect(outlet.firstChild).toBeNull();
   }
   await expectCopyHasNoPanel();
-  expect(invoke).not.toHaveBeenCalledWith("geomodkit:runtime:approve", "row");
+  expect(invoke).not.toHaveBeenCalledWith("geomodforge:runtime:approve", "row");
   shell.select(row);
   await vi.waitFor(() =>
-    expect(outlet.firstChild?.firstChild?.textContent).toBe("Approve ModKit page"),
+    expect(outlet.firstChild?.firstChild?.textContent).toBe("Approve Geo ModForge page"),
   );
   await expectCopyHasNoPanel();
   shell.select(row);
   await vi.waitFor(() =>
-    expect(outlet.firstChild?.firstChild?.textContent).toBe("Approve ModKit page"),
+    expect(outlet.firstChild?.firstChild?.textContent).toBe("Approve Geo ModForge page"),
   );
   await outlet.firstChild?.firstChild?.onclick?.();
-  expect(invoke).toHaveBeenCalledWith("geomodkit:runtime:approve", "row");
+  expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:approve", "row");
   status = "admitted";
   shell.select(row);
   await vi.waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("geomodkit:runtime:mount", "row", null, 0, script, true),
+    expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:mount", "row", null, 0, script, true),
   );
   expect(component).toHaveBeenCalledOnce();
   expect(loadRole).toHaveBeenCalledExactlyOnceWith(script);
@@ -178,17 +178,17 @@ async function exerciseManager(preload: output, renderer: output) {
   expect(outlet.firstChild).toBe(panel);
   expect(component).toHaveBeenCalledOnce();
   await expectCopyHasNoPanel();
-  expect(invoke).not.toHaveBeenCalledWith("geomodkit:runtime:withdraw", "row");
+  expect(invoke).not.toHaveBeenCalledWith("geomodforge:runtime:withdraw", "row");
   expect(loadRole).toHaveBeenCalledOnce();
   shell.select(row);
   await vi.waitFor(() =>
-    expect(outlet.firstChild?.firstChild?.textContent).toBe("Withdraw ModKit page approval"),
+    expect(outlet.firstChild?.firstChild?.textContent).toBe("Withdraw Geo ModForge page approval"),
   );
   await outlet.firstChild?.firstChild?.onclick?.();
-  expect(invoke).toHaveBeenCalledWith("geomodkit:runtime:withdraw", "row");
+  expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:withdraw", "row");
   shell.close();
   expect(outlet.firstChild).toBeNull();
-  expect(invoke).toHaveBeenCalledWith("geomodkit:runtime:unsubscribe", "subscription");
+  expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:unsubscribe", "subscription");
 }
 
 function group(selectors: typeof bootstrapSelectors): bindingGroup {
@@ -218,7 +218,7 @@ function group(selectors: typeof bootstrapSelectors): bindingGroup {
 }
 
 test("bound builds preserve startup, manager folder identity and worker construction", async () => {
-  const scratch = await mkdtemp(join(tmpdir(), "geomodkit-runtime-"));
+  const scratch = await mkdtemp(join(tmpdir(), "geomodforge-runtime-"));
   try {
     const packPath = join(scratch, "pack.json");
     const reportPath = join(scratch, "report.json");
@@ -270,7 +270,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
         ipcRenderer: {},
       });
       expect(installed).toHaveBeenCalledWith(
-        "geomodkit",
+        "geomodforge",
         expect.objectContaining({ list: expect.any(Function) }),
       );
       await exerciseManager(preload, renderer);
@@ -279,7 +279,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
       const window = {
         document: {},
         addEventListener: vi.fn(),
-        geomodkit: {
+        geomodforge: {
           list: async () => [{ handle: "handle", id: "mod" }],
           subscribe: async () => vi.fn(),
           view: async () => ({ handle: "handle", pairing: null, revision: 0 }),
@@ -304,7 +304,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
       const scenario = runInNewContext(
         `let He; ${shell}window.__geo={}; ({
           publish(s) { return ${publish ?? "undefined"}; },
-          runtime: globalThis.__geomodkit_renderer,
+          runtime: globalThis.__geomodforge_renderer,
         })`,
         { window, ygt: { attach } },
       );
@@ -394,13 +394,13 @@ test("bound builds preserve startup, manager folder identity and worker construc
           file: "worker.js",
           source: "must not execute",
           data: {
-            "modkit-package": JSON.stringify({
+            "geomodforge-package": JSON.stringify({
               formatVersion: 1,
               sdkRange: "0.1.0",
               runtimeRange: "0.0.0",
               requiredCapabilities: [],
               optionalCapabilities: [],
-              roles: [{ role: "renderer-entry", path: "modkit/ui.js" }],
+              roles: [{ role: "renderer-entry", path: "geomodforge/ui.js" }],
             }),
           },
         },
@@ -427,13 +427,13 @@ test("bound builds preserve startup, manager folder identity and worker construc
               ...ordinary,
               modId: "refused",
               data: {
-                "modkit-package": JSON.stringify({
+                "geomodforge-package": JSON.stringify({
                   formatVersion: 1,
                   sdkRange: "0.1.0",
                   runtimeRange: "0.0.0",
                   requiredCapabilities: ["future"],
                   optionalCapabilities: [],
-                  roles: [{ role: "renderer-entry", path: "modkit/ui.js" }],
+                  roles: [{ role: "renderer-entry", path: "geomodforge/ui.js" }],
                 }),
               },
             }
@@ -469,8 +469,8 @@ test("bound builds preserve startup, manager folder identity and worker construc
                   contentApi: 3,
                   script: "worker.js",
                   locales: { en: "locales/en.json" },
-                  data: Object.hasOwn(data, "modkit-package")
-                    ? { "modkit-package": "modkit/package.json" }
+                  data: Object.hasOwn(data, "geomodforge-package")
+                    ? { "geomodforge-package": "geomodforge/package.json" }
                     : {},
                 },
               })),
@@ -565,7 +565,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
         }
         expect(ready.supplied).toEqual(scripts.length ? [ordinary, last] : []);
         expect(events).toEqual(
-          scripts.length && !fallback ? ["reserved:modkit/ui.js:100", "window"] : ["window"],
+          scripts.length && !fallback ? ["reserved:geomodforge/ui.js:100", "window"] : ["window"],
         );
       }
     }

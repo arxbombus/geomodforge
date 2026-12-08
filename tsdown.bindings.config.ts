@@ -9,6 +9,6 @@ export default defineConfig({
   sourcemap: true,
   outExtensions: () => ({ js: ".js" }),
   tsconfig: "packages/bindings/tsconfig.json",
-  deps: { neverBundle: ["@electron/asar", "@geoplanetical-modkit/asar-source"] },
+  deps: { neverBundle: ["@electron/asar", "@geomodforge/asar-source"] },
   dts: false,
 });

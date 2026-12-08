@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 async function inputs() {
-  const gameRoot = await mkdtemp(join(tmpdir(), "modkit-preflight-"));
+  const gameRoot = await mkdtemp(join(tmpdir(), "geomodforge-preflight-"));
   roots.push(gameRoot);
   return { gameRoot, manifestPath: join(gameRoot, "manifest.acf") };
 }

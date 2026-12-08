@@ -53,14 +53,14 @@ export function bindWindow(
     active = undefined;
     if (previous) resources.forget(previous.document);
   }
-  const filter = { urls: ["geomodkit://ui/*"] };
+  const filter = { urls: ["geomodforge://ui/*"] };
   session.webRequest.onBeforeRequest(filter, (details, reply) => {
     reply({
       cancel:
         !active || details.frame !== active.frame || !resources.allow(details, active.document),
     });
   });
-  session.protocol.handle("geomodkit", (request) => respond(resources.serve(request)));
+  session.protocol.handle("geomodforge", (request) => respond(resources.serve(request)));
   for (const name of operationNames) {
     ipc.handle(channel + name, ({ sender, senderFrame }, ...args) => {
       if (
@@ -96,6 +96,6 @@ export function bindWindow(
     invalidate();
     for (const name of operationNames) ipc.removeHandler(channel + name);
     session.webRequest.onBeforeRequest(filter, null);
-    session.protocol.unhandle("geomodkit");
+    session.protocol.unhandle("geomodforge");
   });
 }

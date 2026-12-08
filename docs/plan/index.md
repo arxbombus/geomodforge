@@ -1,6 +1,6 @@
-# Geoplanetical ModKit design plan
+# Geo ModForge design plan
 
-Build a TypeScript-first framework that lets authors extend the existing Geoplanetical game, compose Solid UI, replace data and add gameplay behavior. Total conversions are a long-term design goal, with replaceable worlds and systems. Players install the ModKit runtime once and manage compatible mods through the game's **Manage Mods** screen. Authors use normal TypeScript projects, and mods can depend on and extend one another.
+Build a TypeScript-first framework that lets authors extend the existing Geoplanetical game, compose Solid UI, replace data and add gameplay behavior. Total conversions are a long-term design goal, with replaceable worlds and systems. Players install the Geo ModForge runtime once and manage compatible mods through the game's **Manage Mods** screen. Authors use normal TypeScript projects, and mods can depend on and extend one another.
 
 The accepted package structure and gate sequence govern implementation. The current target is game 1.2.2 (Steam build 27160664) on macOS Apple Silicon. Domain proposals and prototype results provide context for later gate design.
 
@@ -11,7 +11,7 @@ The accepted package structure and gate sequence govern implementation. The curr
 - [Bindings and generator](bindings-generator.md) - Offline build mapping, capability reporting and release handoffs.
 - [Author workflow](author-workflow.md) - Project shape, build outputs, tooling, hot reload, debugging and author-facing conventions.
 - [Author workflow details](author-workflow/index.md) - Project and build instructions, development workflow, treasury example and native packaging.
-- [ModKit CLI](cli.md) - Built author and player command routing, ownership and gate placement.
+- [Geo ModForge CLI](cli.md) - Built author and player command routing, ownership and gate placement.
 - [Public API and simulation](public-api.md) - Typed views, commands, events, worker hooks and future rule replacement.
 - [Lifecycle hooks](lifecycle.md) - Native code-mod hooks, typed author entry points and proposed scheduling, ownership and ordering.
 - [Game UI](game-ui.md) - Named slots, editable layouts, full page replacement and renderer lifecycle.

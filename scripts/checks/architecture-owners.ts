@@ -31,7 +31,7 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "sdk/project": ["model"],
   "sdk/ui": ["policy", "project", "gameplay"],
   "adapter/source": ["effect"],
-  "cli/geomodkit": ["composition", "run-cli"],
+  "cli/geomodforge": ["composition", "run-cli"],
   "cli/run-cli": ["composition"],
   "cli/run-installer": ["composition"],
   "runtime/shared": ["model"],
@@ -90,14 +90,14 @@ const scriptGroups = {
   checks: ["check-architecture", "architecture-graph", "architecture-owners"],
 };
 
-export const libraryPrefix = "@geoplanetical-modkit/";
+export const libraryPrefix = "@geomodforge/";
 export const runtimeRealms = ["main", "preload", "renderer", "worker"] as const;
 const libraryExport = { import: "./dist/index.js", types: "./dist/index.d.ts" };
-const cliBin = { geomodkit: "./dist/geomodkit.js" };
+const cliBin = { geomodforge: "./dist/geomodforge.js" };
 
 export function entrySpec(pkg: string) {
   if (pkg === "adapter") return { sources: [] };
-  if (pkg === "cli") return { sources: ["geomodkit.ts"], bin: cliBin, forbidMain: true };
+  if (pkg === "cli") return { sources: ["geomodforge.ts"], bin: cliBin, forbidMain: true };
   if (pkg === "runtime")
     return { sources: runtimeRealms.map((realm) => `${realm}/entry.ts`), forbidMain: true };
   return { sources: ["index.ts"], exports: { ".": libraryExport } };
@@ -152,7 +152,7 @@ export const workspaceTargets: Readonly<Record<string, readonly string[]>> = {
 const singletonGroups = new Set([
   "index",
   "read-record",
-  "geomodkit",
+  "geomodforge",
   "run-cli",
   "run-installer",
   ...runtimeRealms.map((realm) => `${realm}/entry`),
@@ -206,6 +206,16 @@ export function identifyOwner(path: string): owner | undefined {
         : (segments[0] ?? "");
   if (pkg === "repository") {
     if (!path.startsWith("scripts/") && !/^[^/]+\.config\./.test(path)) return undefined;
+    if (path === "scripts/test-support/platform-gates.ts") {
+      return {
+        package: pkg,
+        group: "platform-gates",
+        kind: "test",
+        layer: "composition",
+        targets: [],
+        external: [{ ...rootDevelopment, spellings: ["vitest"] }],
+      };
+    }
     if (path === "scripts/qualification/select-specimen.test.ts") {
       return {
         package: pkg,

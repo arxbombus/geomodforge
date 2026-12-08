@@ -1,6 +1,6 @@
 const rendererRoles = [
-  { role: "renderer-entry", path: "modkit/ui.js" },
-  { role: "renderer-style", path: "modkit/styles.css" },
+  { role: "renderer-entry", path: "geomodforge/ui.js" },
+  { role: "renderer-style", path: "geomodforge/styles.css" },
 ] as const;
 
 export type rendererRole = (typeof rendererRoles)[number];

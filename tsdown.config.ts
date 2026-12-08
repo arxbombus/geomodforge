@@ -20,7 +20,7 @@ export default defineConfig([
     dts: false,
   })),
   {
-    entry: { geomodkit: "packages/cli/src/geomodkit.ts" },
+    entry: { geomodforge: "packages/cli/src/geomodforge.ts" },
     outDir: "packages/cli/dist",
     format: ["esm"],
     platform: "node",

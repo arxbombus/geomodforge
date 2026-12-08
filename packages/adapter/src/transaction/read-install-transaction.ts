@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, readdir } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
-import modkit from "../../../../package.json" with { type: "json" };
+import geomodforge from "../../../../package.json" with { type: "json" };
 import { artifactNames, installRoles, type role, rolePin } from "../release/install-roles.ts";
 import { sameFileSnapshot, verifyPinnedManifest } from "../release/read-only-preflight.ts";
 import {
@@ -21,7 +21,7 @@ import {
 import { pathKey, realpath } from "./installer-lock.ts";
 import { type fingerprint, hashFile, type inventoryEntry } from "./rollback-journal.ts";
 
-const prefix = ".geomodkit-transaction-";
+const prefix = ".geomodforge-transaction-";
 class InvalidEvidence extends Error {}
 
 function requireEvidence(condition: unknown, message: string): asserts condition {
@@ -441,7 +441,7 @@ export async function readInstallTransaction(evidence: RecoveryEvidence) {
         adapter.version === profile.adapter.version &&
         fields.gameVersion === profile.gameVersion &&
         fields.steamBuildId === profile.steam.buildId &&
-        fields.runtimeVersion === modkit.version &&
+        fields.runtimeVersion === geomodforge.version &&
         digest(fields.headerJsonSha256) &&
         Array.isArray(fields.targets) &&
         fields.targets.length === roles.length,

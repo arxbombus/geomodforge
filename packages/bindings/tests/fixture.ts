@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPackageWithOptions, getRawHeader } from "@electron/asar";
-import type { gameBuildKey } from "@geoplanetical-modkit/contracts";
+import type { gameBuildKey } from "@geomodforge/contracts";
 import type { bindingTarget, selector } from "../src/targets/target.js";
 
 const helperNames = [

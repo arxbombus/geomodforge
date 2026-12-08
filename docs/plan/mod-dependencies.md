@@ -15,16 +15,16 @@ sources:
 
 # Mod dependencies and submods
 
-**Use ModKit's mod manifest for required game mods and `package.json` for author-side packages.** A submod declares the provider's game mod ID and a supported version range. The game manager shows how to find the provider and activates it ahead of the submod. An optional npm package can give the author types and schema helpers at build time. The compiled submod resolves its actual provider inside the game.
+**Use Geo ModForge's mod manifest for required game mods and `package.json` for author-side packages.** A submod declares the provider's game mod ID and a supported version range. The game manager shows how to find the provider and activates it ahead of the submod. An optional npm package can give the author types and schema helpers at build time. The compiled submod resolves its actual provider inside the game.
 
 ## What the game already supplies
 
-In the inspected 1.2.2 build the native `mod.json` accepts a `requires` array of IDs. The game's registry performs stable topological ordering, blocks missing, disabled or invalid required IDs, and detects cycles or blocked dependency chains. The ID alone carries no version range. Duplicate native IDs are rejected. The native manifest validates its allowed fields, so ModKit needs a compatible way to deliver richer metadata and compiled assets. Workshop can record a dependency between two items. Steam treats the relationship as soft, so a Workshop link does not establish that the required content is present, compatible or enabled. See the [Steam Workshop dependency API](https://partner.steamgames.com/doc/api/ISteamUGC#AddDependency).
+In the inspected 1.2.2 build the native `mod.json` accepts a `requires` array of IDs. The game's registry performs stable topological ordering, blocks missing, disabled or invalid required IDs, and detects cycles or blocked dependency chains. The ID alone carries no version range. Duplicate native IDs are rejected. The native manifest validates its allowed fields, so Geo ModForge needs a compatible way to deliver richer metadata and compiled assets. Workshop can record a dependency between two items. Steam treats the relationship as soft, so a Workshop link does not establish that the required content is present, compatible or enabled. See the [Steam Workshop dependency API](https://partner.steamgames.com/doc/api/ISteamUGC#AddDependency).
 
 ## Proposed author and player flow
 
 ```ts
-import { defineMod } from "@geoplanetical-modkit/sdk";
+import { defineMod } from "@geomodforge/sdk";
 
 export default defineMod({
   id: "pacific-recovery",
@@ -33,7 +33,7 @@ export default defineMod({
 });
 ```
 
-1. The build emits the native required IDs into `mod.json` and compiles the version constraints and capabilities into ModKit runtime metadata. Extend the game's packaging and discovery path explicitly so this metadata is validated and shipped. Check the publisher with real artifacts before promising that companion files travel through Workshop.
+1. The build emits the native required IDs into `mod.json` and compiles the version constraints and capabilities into Geo ModForge runtime metadata. Extend the game's packaging and discovery path explicitly so this metadata is validated and shipped. Check the publisher with real artifacts before promising that companion files travel through Workshop.
 2. Reuse the native registry and **Manage Mods** as the activation surface. Extend it to display the installed provider version, the requested range and the affected consumers. If a dependency is installed but disabled, offer an enable plan in the game manager. If missing and the item ID is known, link to Workshop. Automatic subscription is a later integration once the supported workflow is verified.
 3. At Gate D, resolve the provider graph over native-eligible mods before activating dependent behavior. Use one installed version per native mod ID. Require active version ranges to agree, report incompatible versions, duplicate IDs and cycles, and preserve native preferred order among otherwise eligible peers. Check provider readiness in the worker.
 4. Keep optional integrations explicit. If a compatible optional provider is active, load it first and enable that integration. If absent, disabled or incompatible, the main mod can run without the optional integration. An optional edge that would create a cycle may be skipped with an attributed diagnostic. An unsatisfied hard dependency blocks the dependent and its required consumers.
@@ -45,7 +45,7 @@ A mod can ship an optional author-side contract package with TypeScript declarat
 
 Gate A uses independent mods. Gate D resolves versioned providers among native-eligible mods and checks readiness in the worker. Qualify focus-tree sharing through start, save and reopen. Block campaigns missing a required provider and explain why.
 
-Native consent is by ID and exact version label in `electron/mods/mod-registry.js:codeModAwaitsConsent`. Retain that gate for native and ModKit code, including renderer-only packages with a generated format-3 worker stub. Bind each launch to verified content digests. Managed packages and worker changes take effect on the next native launch when the launch capture changes. Local renderer development has an explicit profile-and-package opt-in and a pinned worker contract. It cannot grant consent, enable another package or refresh Workshop code.
+Native consent is by ID and exact version label in `electron/mods/mod-registry.js:codeModAwaitsConsent`. Retain that gate for native and Geo ModForge code, including renderer-only packages with a generated format-3 worker stub. Bind each launch to verified content digests. Managed packages and worker changes take effect on the next native launch when the launch capture changes. Local renderer development has an explicit profile-and-package opt-in and a pinned worker contract. It cannot grant consent, enable another package or refresh Workshop code.
 
 For Workshop, extend the native `mod-workshop.js:stageContent` path and its staged `prepareModContent` check together. Capture a publish token over the full compiled inventory and bind the thumbnail/preview to that revision. Verify required bytes, local and subscribed-source discovery, version consent and just-downloaded package activation before claiming Workshop support.
 

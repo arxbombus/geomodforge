@@ -23,7 +23,7 @@ The layout below is an earlier authoring proposal. Use the [accepted Gate A scop
 treasury-tools/
   package.json
   pnpm-lock.yaml
-  modkit.config.ts
+  geomodforge.config.ts
   tsconfig.json
   src/
     routes.ts
@@ -39,7 +39,7 @@ treasury-tools/
 ```
 
 ```ts
-import { defineMod } from "@geoplanetical-modkit/sdk";
+import { defineMod } from "@geomodforge/sdk";
 
 export default defineMod({
   id: "treasury-tools",
@@ -53,7 +53,7 @@ export default defineMod({
 
 ```ts
 // src/ui.ts
-import { defineUi } from "@geoplanetical-modkit/sdk";
+import { defineUi } from "@geomodforge/sdk";
 import { routes } from "./routes";
 
 export default defineUi({ routes });
@@ -61,7 +61,7 @@ export default defineUi({ routes });
 
 ```ts
 // src/simulation.ts
-import type { simulationHooks } from "@geoplanetical-modkit/sdk";
+import type { simulationHooks } from "@geomodforge/sdk";
 
 export const onTreasuryChanged: simulationHooks["onTreasuryChanged"] = (
   { countryKey, beforeBn, afterBn },
@@ -79,7 +79,7 @@ This approach grows naturally from the scratch `routes.ts` array. Use [Game UI](
 
 ## Commands and build
 
-Gate A wires author build and development and player installation, status and restore through the built [ModKit CLI](../cli.md). Players activate mods through Manage Mods. Gate F qualifies player distribution and the native Workshop flow.
+Gate A wires author build and development and player installation, status and restore through the built [Geo ModForge CLI](../cli.md). Players activate mods through Manage Mods. Gate F qualifies player distribution and the native Workshop flow.
 
 Use the proved Vite 8 and Rolldown pipeline for author builds and the Solid 2 plugin for JSX. Set `jsx: "preserve"` and `jsxImportSource: "@solidjs/web"` so the Solid transform and editor types agree. Use normal CSS through the Vite build and support Tailwind directly in the standard template. In Gate A, compile the named page and optional style using the runtime linkage, and emit them with the exact runtime-owned worker recipe and native metadata. Authored worker builds start at D and authored content at E. Keep production TypeScript declarations and source maps as separate build/debug concerns. Build settings target the embedded game runtimes, using the platform and version policy in [Runtime and compatibility](../runtime-compatibility.md). For dependency packaging see [Shared JavaScript dependencies](../shared-libraries.md).
 

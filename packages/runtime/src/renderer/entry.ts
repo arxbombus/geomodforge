@@ -17,14 +17,14 @@ const mounts = new Set<() => void>();
 
 export function connect(
   window: {
-    geomodkit?: hostBridge;
+    geomodforge?: hostBridge;
     document: unknown;
     addEventListener(name: "pagehide", listener: () => void): void;
   },
   importRole: importPage,
 ) {
   importRoleModule = importRole;
-  bridge = window.geomodkit;
+  bridge = window.geomodforge;
   document = window.document;
   window.addEventListener("pagehide", () => {
     manager.close();

@@ -1,5 +1,5 @@
 {
-  "name": "@geoplanetical-modkit/bindings",
+  "name": "@geomodforge/bindings",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,8 @@
     }
   },
   "dependencies": {
-    "@geoplanetical-modkit/contracts": "workspace:*",
-    "@geoplanetical-modkit/asar-source": "workspace:*",
+    "@geomodforge/contracts": "workspace:*",
+    "@geomodforge/asar-source": "workspace:*",
     "@electron/asar": "4.3.4"
   }
 }

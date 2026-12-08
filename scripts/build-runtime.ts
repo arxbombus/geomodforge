@@ -1,18 +1,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import {
-  bootstrapSelectors,
-  createBindingKey,
-  treasurySelectors,
-} from "@geoplanetical-modkit/bindings";
+import { bootstrapSelectors, createBindingKey, treasurySelectors } from "@geomodforge/bindings";
 import {
   type bindingGroup,
   type bindingPack,
   type bindingReport,
   type realmOutputLabel,
   runtimeRealms,
-} from "@geoplanetical-modkit/contracts";
+} from "@geomodforge/contracts";
 import { build, type UserConfig } from "tsdown";
 
 const key = createBindingKey();
@@ -87,7 +83,7 @@ async function run() {
 
   for (const realm of runtimeRealms) {
     const label = { key, realm } satisfies realmOutputLabel;
-    const binding = `__geomodkit_${realm}`;
+    const binding = `__geomodforge_${realm}`;
     const runtime = `globalThis.${binding}`;
     const config: UserConfig = {
       entry: { [realm]: `packages/runtime/src/${realm}/entry.ts` },
@@ -99,16 +95,11 @@ async function run() {
       target: "es2024",
       tsconfig: "packages/runtime/tsconfig.json",
       deps: {
-        alwaysBundle: [
-          "@geoplanetical-modkit/contracts",
-          "@solidjs/web",
-          "solid-js",
-          "@solidjs/signals",
-        ],
+        alwaysBundle: ["@geomodforge/contracts", "@solidjs/web", "solid-js", "@solidjs/signals"],
       },
       dts: false,
       define: { runtimeBuildKey: JSON.stringify(key) },
-      banner: `/* geomodkit ${JSON.stringify(label)} */`,
+      banner: `/* geomodforge ${JSON.stringify(label)} */`,
       outExtensions: () => ({ js: ".js" }),
       plugins: [
         {
@@ -134,11 +125,11 @@ async function run() {
     if (bound) {
       if (realm === "main") {
         snippets["main-presentation"] = `
-          const key = Symbol.for('geomodkit.nativePresentation');
+          const key = Symbol.for('geomodforge.nativePresentation');
           (assets[key] ??= {entries: [], images}).entries.push([id, asset]);
         `;
         snippets["mod-protocol"] =
-          "{scheme:'geomodkit',privileges:{standard:true,secure:true,corsEnabled:true,supportFetchAPI:true}},";
+          "{scheme:'geomodforge',privileges:{standard:true,secure:true,corsEnabled:true,supportFetchAPI:true}},";
         const modHost = boot?.["main-mod-snapshot"];
         snippets["main-mod-snapshot"] = `${code}
         modScripts = await (async () => {
@@ -158,7 +149,7 @@ async function run() {
                 readText: (path) => readFileSync(path, 'utf8'),
                 writeText: writeFileSync,
                 rename: renameSync,
-                show: (options) => dialog.showMessageBox(BrowserWindow.getAllWindows().find((window) => window.webContents.mainFrame.url === globalThis.__geomodkitGamePage), options),
+                show: (options) => dialog.showMessageBox(BrowserWindow.getAllWindows().find((window) => window.webContents.mainFrame.url === globalThis.__geomodforgeGamePage), options),
               }),
               newId: randomUUID,
               profile,
@@ -190,9 +181,9 @@ async function run() {
         desktopReady = true;
         createWindow();`;
         snippets["main-game-window"] =
-          `\nglobalThis.__geomodkitGamePage = require('node:url').pathToFileURL(path.join(__dirname, '..', 'renderer', 'index.html')).href;
+          `\nglobalThis.__geomodforgeGamePage = require('node:url').pathToFileURL(path.join(__dirname, '..', 'renderer', 'index.html')).href;
         if (${runtime}) ${runtime}.bind(
-          ${runtime}.resources, win, globalThis.__geomodkitGamePage,
+          ${runtime}.resources, win, globalThis.__geomodforgeGamePage,
           require('electron').ipcMain, (result) => result ? new Response(result.bytes, {headers:result.headers}) : new Response(null, {status:404})
         );\n`;
         snippets["main-mod-snapshot"] = `\n${snippets["main-mod-snapshot"]}\n`;
@@ -205,13 +196,13 @@ async function run() {
         snippets["renderer-manager"] =
           manager?.replace(
             "function ie(ne){",
-            `function ie(ne){void ${runtime}?.manager.render(A('modkit'), c && h === 'manage' ? ne : undefined).catch(() => {});`,
+            `function ie(ne){void ${runtime}?.manager.render(A('geomodforge'), c && h === 'manage' ? ne : undefined).catch(() => {});`,
           ) ?? "";
-        snippets["renderer-manager-outlet"] = '<div data-mods-part="modkit"></div>';
+        snippets["renderer-manager-outlet"] = '<div data-mods-part="geomodforge"></div>';
         snippets["renderer-manager-close"] = `${runtime}?.manager.close(),`;
         snippets["renderer-manager-atelier"] = `${runtime}?.manager.close(),`;
-        snippets["script-csp"] = "script-src 'self' geomodkit://ui";
-        snippets["style-csp"] = "style-src 'self' geomodkit://ui";
+        snippets["script-csp"] = "script-src 'self' geomodforge://ui";
+        snippets["style-csp"] = "style-src 'self' geomodforge://ui";
         snippets["renderer-shell"] =
           `(()=>{${code}\n${runtime} = ${binding};${runtime}.connect(window, (url) => import(url));})(),`;
         if (treasury)

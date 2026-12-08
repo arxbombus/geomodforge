@@ -7,7 +7,7 @@ status: draft
 sources:
 
 - id: native-checkpoint
-  resource: "Geoplanetical 1.2.2 day-zero economy assets, ModKit scratch worker adapter and arx-geomods economic_checkpoint.py."
+  resource: "Geoplanetical 1.2.2 day-zero economy assets, Geo ModForge scratch worker adapter and arx-geomods economic_checkpoint.py."
 
 ---
 
@@ -42,7 +42,7 @@ Existing IDs inherit omitted fields. Merge nested objects by field and treat sup
 
 Reserve `catalog.json` for optional controls in each catalog folder. Use `{ "remove": ["756"] }` to exclude just that base record. Use `{ "mode": "replace" }` and populate the folder with the full replacement records to take ownership of the entire catalog. Base records omitted by that replacement stay absent. Other compatible mods may explicitly extend the replacement after its owner. Ordinary edits use the default merge mode from the presence of the data files alone.
 
-Publish the JSON schemas and reference records by game version. Editor validation and `geomodkit check` should name the file, record, field and conflicting provider. Generate TypeScript types from the same contracts so code can read the resolved data with types. Reserve a code-driven contribution API for cases that truly need generation or depend on runtime information. The standard content workflow stays folder-based and reviewable as JSON.
+Publish the JSON schemas and reference records by game version. Editor validation and `geomodforge check` should name the file, record, field and conflicting provider. Generate TypeScript types from the same contracts so code can read the resolved data with types. Reserve a code-driven contribution API for cases that truly need generation or depend on runtime information. The standard content workflow stays folder-based and reviewable as JSON.
 
 Resolve the active scenario and its providers first. Compose enabled compatible contributions in dependency order. Require an explicit owner for overlapping writes, delete-versus-edit collisions and competing full replacements. Then validate the assembled records across catalogs and against each active system's requirements. Report references to deleted records before a campaign starts. A local schema pass can validate fields, and the assembled check catches dependencies on data another mod removed.
 
@@ -59,7 +59,7 @@ The game ships a precomputed opening economy checkpoint. With unchanged inputs, 
 ## Proposed cache flow
 
 1. Resolve and validate the effective data and startup rules used by the chosen scenario's day-zero calculation. Keep the vanilla checkpoint path available when relevant inputs match the native scenario.
-2. Look in a per-user ModKit cache for a certified checkpoint. Match the game build, checkpoint format, world and scenario identity, start settings and seed where relevant, effective inputs and participating worker initialization logic. Include the geographic indexes and mod order wherever they affect the result. Take the fingerprint after resolving inputs.
+2. Look in a per-user Geo ModForge cache for a certified checkpoint. Match the game build, checkpoint format, world and scenario identity, start settings and seed where relevant, effective inputs and participating worker initialization logic. Include the geographic indexes and mod order wherever they affect the result. Take the fingerprint after resolving inputs.
 3. On a miss, run the native worker's normal opening calculation and show its real phases, elapsed time and a message such as **Rebuilding starting economy**. Publish a cache entry atomically only after successful day-zero certification. Concurrent launches for the same key should share the result or serialize generation.
 4. On a hit, validate the stored artifact through the game adapter and load it. Treat invalid, incomplete or unmatched entries as misses. Store cache artifacts outside the game installation and preserve the active user's saves. A cache can be rebuilt from its inputs.
 

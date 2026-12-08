@@ -1,7 +1,7 @@
 import type { modId, modIdentity } from "./identity.js";
 
-export const reservedDescriptorKey = "modkit-package";
-export const reservedDescriptorPath = "modkit/package.json";
+export const reservedDescriptorKey = "geomodforge-package";
+export const reservedDescriptorPath = "geomodforge/package.json";
 export type nativeManifest = modIdentity & {
   name: string;
   contentApi: 3;

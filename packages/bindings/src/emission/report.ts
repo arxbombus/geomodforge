@@ -1,4 +1,4 @@
-import type { bindingReport, diagnostic } from "@geoplanetical-modkit/contracts";
+import type { bindingReport, diagnostic } from "@geomodforge/contracts";
 import type { bindingCode } from "../targets/target.js";
 
 export function availability(
