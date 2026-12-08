@@ -321,6 +321,7 @@ test("AC2: authoring and admission share the built version matcher", async () =>
       "pairingRecord",
       "preloadApi",
       "pristineRole",
+      "qualificationRunnerOption",
       "realmId",
       "releaseCode",
       "releaseImageFilename",

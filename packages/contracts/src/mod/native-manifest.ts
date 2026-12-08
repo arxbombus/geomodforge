@@ -3,6 +3,7 @@ import type { modId, modIdentity } from "./identity.js";
 export const reservedDescriptorKey = "geomodforge-package";
 export const reservedDescriptorPath = "geomodforge/package.json";
 export const nativePackage = {
+  manifest: "mod.json",
   worker: "worker.js",
   locale: "en",
   localeFile: "locales/en.json",

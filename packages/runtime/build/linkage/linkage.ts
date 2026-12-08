@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   rendererLinkage,
+  type rendererLinkageManifest,
   treasuryCommand,
   treasuryFacet,
   treasuryIssuedOptions,
@@ -51,17 +52,18 @@ export async function createLinkage(
       JSON.parse(await readFile(new URL(path, import.meta.url), "utf8")),
     ),
   );
+  const { pinKeys, toolSpecifiers } = rendererLinkage;
   const pins = {
-    plugin: project.devDependencies["@solidjs/vite-plugin"],
-    compiler: project.devDependencies["@solidjs/compiler"],
-    solid: runtime.dependencies[rendererLinkage.specifiers.solid],
-    web: runtime.dependencies[rendererLinkage.specifiers.web],
+    [pinKeys.plugin]: project.devDependencies[toolSpecifiers.plugin],
+    [pinKeys.compiler]: project.devDependencies[toolSpecifiers.compiler],
+    [pinKeys.solid]: runtime.dependencies[rendererLinkage.specifiers.solid],
+    [pinKeys.web]: runtime.dependencies[rendererLinkage.specifiers.web],
   };
   const browser = await browserExports(pins);
-  const manifest = {
+  const manifest: rendererLinkageManifest = {
     [rendererLinkage.fields.version]: rendererLinkage.version,
-    [rendererLinkage.fields.wrapper]:
-      `globalThis.${rendererLinkage.broker}(document.currentScript, factory)`,
+    [rendererLinkage.fields.wrapper]: rendererLinkage.wrapper,
+    [rendererLinkage.fields.authorTransform]: rendererLinkage.authorTransform,
     [rendererLinkage.fields.broker]: rendererLinkage.broker,
     [rendererLinkage.fields.roles]: rendererLinkage.roles,
     [rendererLinkage.fields.runtimeRange]: runtimeRange,

@@ -178,11 +178,7 @@ async function run() {
       target: "es2024",
       tsconfig: "packages/runtime/tsconfig.json",
       deps: {
-        alwaysBundle: [
-          "@geomodforge/contracts",
-          ...Object.values(rendererLinkage.specifiers),
-          "@solidjs/signals",
-        ],
+        alwaysBundle: ["@geomodforge/contracts", ...rendererLinkage.implementationPackages],
       },
       dts: false,
       define: {

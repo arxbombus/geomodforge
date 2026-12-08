@@ -14,10 +14,16 @@ import {
   helperMembers,
   macBuild,
   macUnpackedPrefix,
+  mainHookApi,
+  nativePackage,
+  qualificationRunnerOption,
   rendererLinkage,
+  rendererRoleRows,
+  reservedDescriptorKey,
+  runtimeGlobalPrefix,
 } from "@geomodforge/contracts";
 import { JSDOM, ResourceLoader } from "jsdom";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 
 const realms = ["main", "preload", "renderer", "worker"] as const;
 type output = {
@@ -139,23 +145,80 @@ test.each(realms)("loads the %s classic entry in isolation", async (realm) => {
   expect(Object.keys(output.snippets)).toEqual([]);
 });
 
-async function exerciseManager(preload: output, renderer: output) {
+type qualification = { script: Buffer; style?: Buffer };
+const qualificationRunner = "scripts/build-qualification-mod.ts";
+
+async function exerciseManager(
+  preload: output,
+  renderer: output,
+  manifest: string | URL,
+  qualification?: qualification,
+) {
   const script = "geomodforge://ui/lease/ui.js";
+  const style = qualification?.style ? "geomodforge://ui/lease/styles.css" : undefined;
   const roleSource = `globalThis.${rendererLinkage.broker}(document.currentScript, imports => {
     globalThis.captureImports(imports);
     return register => register({ title: "Admitted", component: globalThis.component });
   });`;
-  const manifest = new URL("../../dist/linkage/v1/renderer-linkage.json", import.meta.url);
   const { imports } = JSON.parse(await readFile(manifest, "utf8"));
-  const loadRole = vi.fn((_url: string) => Promise.resolve(Buffer.from(roleSource)));
+  const loadRole = vi.fn((_url: string) =>
+    Promise.resolve(qualification?.script ?? Buffer.from(roleSource)),
+  );
   class Resources extends ResourceLoader {
     override fetch(url: string): ReturnType<ResourceLoader["fetch"]> {
-      return url === script ? Object.assign(loadRole(url), { abort() {} }) : null;
+      if (url === script) return Object.assign(loadRole(url), { abort() {} });
+      if (url === style && qualification?.style)
+        return Object.assign(Promise.resolve(qualification.style), { abort() {} });
+      return null;
     }
   }
   const dom = new JSDOM("<main></main>", { resources: new Resources(), runScripts: "dangerously" });
   const window = dom.window;
+  onTestFinished(() => window.close());
   const document = window.document;
+  const registerPage = vi.fn();
+  const cleanup = vi.fn();
+  const cleanupKey = rendererLinkage.hostKey(rendererLinkage.specifiers.solid, "onCleanup");
+  if (qualification) {
+    const defineProperty = window.Object.defineProperty;
+    window.Object.defineProperty = <T>(
+      target: T,
+      key: PropertyKey,
+      descriptor: PropertyDescriptor,
+    ) => {
+      if (target !== window || key !== rendererLinkage.broker)
+        return defineProperty(target, key, descriptor);
+      const broker = descriptor.value;
+      return defineProperty(target, key, {
+        ...descriptor,
+        value(
+          element: HTMLScriptElement,
+          factory: (imports: object) => (register: (page: unknown) => void) => void,
+        ) {
+          expect(element).toBe(document.currentScript);
+          expect(element.src).toBe(script);
+          broker(element, (imports: Record<string, unknown>) => {
+            captureImports(imports);
+            const onCleanup = imports[cleanupKey] as (callback: () => void) => void;
+            const observedImports = {
+              ...imports,
+              [cleanupKey]: (callback: () => void) => {
+                onCleanup(() => {
+                  callback();
+                  cleanup();
+                });
+              },
+            };
+            return (register: (page: unknown) => void) =>
+              factory(observedImports)((page) => {
+                registerPage(page);
+                register(page);
+              });
+          });
+        },
+      });
+    };
+  }
   const manager = document.querySelector("main");
   if (!manager) throw new Error("Expected manager outlet");
   const outlet = manager;
@@ -187,6 +250,7 @@ async function exerciseManager(preload: output, renderer: output) {
           revision: 0,
           pairing: null,
           script,
+          ...(style ? { style } : {}),
           unavailable: [],
           treasury: "not-declared" as const,
         };
@@ -216,16 +280,16 @@ async function exerciseManager(preload: output, renderer: output) {
     e: { classList: { add: vi.fn() } },
   });
   const shell = window.eval(`
-    let c=false, h="manage";
-    ${renderer.snippets["renderer-manager"]}}
-    ${bootstrapSelectors.find(({ id }) => id === "renderer-manager-close")?.literal}
-    ${renderer.snippets["renderer-manager-close"]} C.flush(); }}
-    function te() { ie(undefined); }
-    function re() { te(); }
-    re();
-    ${renderer.snippets["renderer-shell"]}window.__geo={};
-    ({ open() { c=true; }, select: ie, close: Ie });
-  `) as { open(): void; select(selection: typeof row): void; close(): void };
+  let c=false, h="manage";
+  ${renderer.snippets["renderer-manager"]}}
+  ${bootstrapSelectors.find(({ id }) => id === "renderer-manager-close")?.literal}
+  ${renderer.snippets["renderer-manager-close"]} C.flush(); }}
+  function te() { ie(undefined); }
+  function re() { te(); }
+  re();
+  ${renderer.snippets["renderer-shell"]}window.__geo={};
+  ({ open() { c=true; }, select: ie, close: Ie });
+`) as { open(): void; select(selection: typeof row): void; close(): void };
   expect(clear.clear).toHaveBeenCalledTimes(2);
   expect(invoke).not.toHaveBeenCalled();
   inventory = [row];
@@ -267,6 +331,30 @@ async function exerciseManager(preload: output, renderer: output) {
   expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:approve", "row");
   status = "admitted";
   shell.select(row);
+  if (qualification) {
+    await vi.waitFor(() =>
+      expect(outlet.firstElementChild?.querySelector("div")?.shadowRoot).toBeTruthy(),
+    );
+    const shadow = outlet.firstElementChild?.querySelector("div")?.shadowRoot;
+    if (!shadow) throw new Error("Expected qualification shadow root.");
+    const cssLink = shadow.querySelector("link");
+    expect(cssLink?.href).toBe(style);
+    if (style) {
+      expect(qualification.style?.toString()).toMatch(/color: rgb\(11, 44, 77\)/);
+      cssLink?.dispatchEvent(new window.Event("load"));
+    } else {
+      expect(cssLink).toBeNull();
+    }
+    await vi.waitFor(() =>
+      expect(shadow.querySelector("h3")?.textContent).toBe("Qualification Panel"),
+    );
+    expect(shadow.querySelectorAll(".qualification-panel")).toHaveLength(1);
+    const button = shadow.querySelector<HTMLButtonElement>('[aria-label="Counter"]');
+    expect(button?.textContent).toBe("0");
+    button?.click();
+    await vi.waitFor(() => expect(button?.textContent).toBe("1"));
+    expect(registerPage).toHaveBeenCalledOnce();
+  }
   await vi.waitFor(() => expect(captureImports).toHaveBeenCalledOnce());
   const hostImports = captureImports.mock.calls[0]?.[0] ?? {};
   expect(Object.keys(hostImports)).toEqual(
@@ -285,15 +373,23 @@ async function exerciseManager(preload: output, renderer: output) {
       "applied",
     ),
   );
-  expect(component).toHaveBeenCalledOnce();
+  if (!qualification) expect(component).toHaveBeenCalledOnce();
   expect(loadRole).toHaveBeenCalledExactlyOnceWith(script);
+  if (qualification) expect(cleanup).not.toHaveBeenCalled();
   const panel = outlet.firstChild;
   shell.select(row);
   await vi.waitFor(() =>
     expect(invoke.mock.calls.filter(([name]) => name.endsWith(":list"))).toHaveLength(7),
   );
   expect(outlet.firstChild).toBe(panel);
-  expect(component).toHaveBeenCalledOnce();
+  if (!qualification) expect(component).toHaveBeenCalledOnce();
+  if (qualification) {
+    shell.close();
+    expect(outlet.firstChild).toBeNull();
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:unsubscribe", "subscription");
+    return;
+  }
   await expectCopyHasNoPanel();
   expect(invoke).not.toHaveBeenCalledWith("geomodforge:runtime:withdraw", "row");
   expect(loadRole).toHaveBeenCalledOnce();
@@ -306,7 +402,6 @@ async function exerciseManager(preload: output, renderer: output) {
   shell.close();
   expect(outlet.firstChild).toBeNull();
   expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:unsubscribe", "subscription");
-  window.close();
 }
 
 function group(selectors: typeof bootstrapSelectors): bindingGroup {
@@ -557,6 +652,47 @@ test("bound builds preserve startup, manager folder identity and worker construc
           helpers: complete ? helpers : [],
         });
       }
+      let emitted:
+        | {
+            root: string;
+            native: { id: string; version: string; script: string; data: Record<string, string> };
+            descriptor: string;
+            workerSource: string;
+          }
+        | undefined;
+      if (complete) {
+        const manifest = join(scratch, rendererLinkage.directory, rendererLinkage.manifest);
+        for (const withCss of [true, false]) {
+          const root = join(scratch, withCss ? "qualification" : "qualification-no-css");
+          const built = spawnSync(
+            process.execPath,
+            [
+              qualificationRunner,
+              scratch,
+              root,
+              ...(withCss ? [] : [qualificationRunnerOption.noCss]),
+            ],
+            { encoding: "utf8" },
+          );
+          expect(built.status, built.stderr).toBe(0);
+          const script = await readFile(join(root, rendererRoleRows.script.path));
+          if (withCss) {
+            const native = JSON.parse(await readFile(join(root, nativePackage.manifest), "utf8"));
+            emitted = {
+              root,
+              native,
+              descriptor: await readFile(join(root, native.data[reservedDescriptorKey]), "utf8"),
+              workerSource: await readFile(join(root, native.script), "utf8"),
+            };
+            await exerciseManager(preload, renderer, manifest, {
+              script,
+              style: await readFile(join(root, rendererRoleRows.style.path)),
+            });
+          } else {
+            await exerciseManager(preload, renderer, manifest, { script });
+          }
+        }
+      }
       if (!complete) {
         const preload = `import { readFileSync } from "node:fs";
           import { registerHooks } from "node:module";
@@ -623,7 +759,14 @@ test("bound builds preserve startup, manager folder identity and worker construc
         "geomodforge",
         expect.objectContaining({ list: expect.any(Function) }),
       );
-      await exerciseManager(preload, renderer);
+      await exerciseManager(
+        preload,
+        renderer,
+        new URL(
+          `../../dist/${rendererLinkage.directory}/${rendererLinkage.manifest}`,
+          import.meta.url,
+        ),
+      );
       const shell = renderer.snippets["renderer-shell"];
       const publish = renderer.snippets["renderer-promotion"];
       const window = {
@@ -785,14 +928,31 @@ test("bound builds preserve startup, manager folder identity and worker construc
           },
         },
       ];
+      const issued = emitted && {
+        modId: emitted.native.id,
+        version: emitted.native.version,
+        file: emitted.native.script,
+        source: emitted.workerSource,
+        data: { [reservedDescriptorKey]: emitted.descriptor },
+      };
+      if (issued) records[1] = issued;
       const source = { kind: "local", folder: "folder" };
       const ordinary = records[0];
       if (!ordinary) throw new Error("Missing ordinary fixture");
       const last = { ...ordinary, modId: "last" };
-      for (const { scripts, fallback } of [
+      for (const { scripts, fallback, tampered } of [
         { scripts: [...records, last], fallback: false },
         { scripts: [...records, last], fallback: true },
         { scripts: [], fallback: false },
+        ...(issued
+          ? [
+              {
+                scripts: [ordinary, { ...issued, source: `${issued.source}\n` }, last],
+                fallback: false,
+                tampered: true,
+              },
+            ]
+          : []),
       ]) {
         const events: string[] = [];
         const snapshot = {
@@ -840,19 +1000,22 @@ test("bound builds preserve startup, manager folder identity and worker construc
                 source: { kind: "local", folder: "malformed" },
               },
               ...all.map(({ modId, version, data }) => ({
-                root: modId,
+                root: emitted && modId === emitted.native.id ? emitted.root : modId,
                 rowKey: `local:folder|${modId}`,
                 source,
-                manifest: {
-                  id: modId,
-                  version,
-                  contentApi: 3,
-                  script: "worker.js",
-                  locales: { en: "locales/en.json" },
-                  data: Object.hasOwn(data, "geomodforge-package")
-                    ? { "geomodforge-package": "geomodforge/package.json" }
-                    : {},
-                },
+                manifest:
+                  emitted && modId === emitted.native.id
+                    ? emitted.native
+                    : {
+                        id: modId,
+                        version,
+                        contentApi: 3,
+                        script: "worker.js",
+                        locales: { en: "locales/en.json" },
+                        data: Object.hasOwn(data, "geomodforge-package")
+                          ? { "geomodforge-package": "geomodforge/package.json" }
+                          : {},
+                      },
               })),
             ],
           },
@@ -866,8 +1029,8 @@ test("bound builds preserve startup, manager folder identity and worker construc
             ${main.snippets["main-presentation"]}
           }
           ${main.snippets["main-mod-snapshot"]}
-          const supply = () => modScripts;
-          return { calls, supplied:supply(), images: [...images.keys()] };
+          const supply = () => globalThis[${JSON.stringify(`${runtimeGlobalPrefix}main`)}]?.[${JSON.stringify(mainHookApi.supply)}]() ?? modScripts;
+          return { calls, ordinary: modScripts, supplied:supply(), images: [...images.keys()] };
         })()`,
           {
             modHost,
@@ -901,7 +1064,9 @@ test("bound builds preserve startup, manager folder identity and worker construc
                     readModFile: async (root: string, path: string, limit: number) => {
                       await Promise.resolve();
                       events.push(`${root}:${path}:${limit}`);
-                      return Uint8Array.of(42);
+                      return emitted && root === emitted.root
+                        ? readFile(join(root, path))
+                        : Uint8Array.of(42);
                     },
                   };
                 case "./mods/mod-manifest":
@@ -918,7 +1083,12 @@ test("bound builds preserve startup, manager folder identity and worker construc
                   return {
                     readFileSync: () =>
                       JSON.stringify([
-                        JSON.stringify(["/profile", "reserved", "reserved", "1.0.0"]),
+                        JSON.stringify([
+                          "/profile",
+                          emitted?.root ?? "reserved",
+                          emitted?.native.id ?? "reserved",
+                          "1.0.0",
+                        ]),
                       ]),
                   };
                 case "node:fs/promises":
@@ -943,10 +1113,26 @@ test("bound builds preserve startup, manager folder identity and worker construc
           expect(ready.images).toEqual(["peer-image"]);
           expect(modHost.snapshot.mods.find(({ id }) => id === "refused")?.status).toBe("active");
         }
-        expect(ready.supplied).toEqual(scripts.length ? [ordinary, last] : []);
-        expect(events).toEqual(
-          scripts.length && !fallback ? ["reserved:geomodforge/ui.js:100", "window"] : ["window"],
+        expect(ready.ordinary).toEqual(scripts.length ? [ordinary, last] : []);
+        const admitsIssued = issued && scripts.length && !fallback && !tampered;
+        expect(ready.supplied).toEqual(
+          admitsIssued
+            ? [
+                ordinary,
+                expect.objectContaining({ modId: issued.modId, source: issued.source }),
+                last,
+              ]
+            : ready.ordinary,
         );
+        const expectedRoles =
+          !scripts.length || fallback || tampered
+            ? []
+            : emitted
+              ? [rendererRoleRows.script, rendererRoleRows.style].map(
+                  ({ path }) => `${emitted.root}:${path}:100`,
+                )
+              : ["reserved:geomodforge/ui.js:100"];
+        expect(events).toEqual([...expectedRoles, "window"]);
       }
     }
 

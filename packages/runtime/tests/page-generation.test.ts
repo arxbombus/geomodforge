@@ -1,8 +1,7 @@
 import { resolve } from "node:path";
 import { rendererLinkage } from "@geomodforge/contracts";
-import solid from "@solidjs/vite-plugin";
 import { JSDOM, ResourceLoader, VirtualConsole } from "jsdom";
-import { build, type Plugin, parseAst } from "vite";
+import { build, type Plugin } from "vite";
 import { beforeAll, expect, test, vi } from "vitest";
 import { createLinkage } from "../build/linkage/linkage.ts";
 import type { openFeed } from "../src/main/resource-host/dev-pairing.js";
@@ -16,18 +15,11 @@ import {
 import type { roleBytes } from "../src/shared/launch-record.js";
 
 let harness: string;
-let compiled: string;
-let linkedImports: Awaited<ReturnType<typeof createLinkage>>["manifest"]["imports"];
-const ledgerAttribute = "data-ledger" as const;
 const loader = resolve("packages/runtime/src/renderer/generation-loader/classic-script.ts");
 const generation = resolve("packages/runtime/src/renderer/mount/generation.ts");
 const pageLoader = resolve("packages/runtime/src/renderer/mount/page-loader.ts");
 
-async function bundle(
-  id: string,
-  source: string,
-  { external, plugins = [] }: { external?: (id: string) => boolean; plugins?: Plugin[] } = {},
-) {
+async function bundle(id: string, source: string, plugins: Plugin[]) {
   const result = await build({
     configFile: false,
     mode: "production",
@@ -40,13 +32,11 @@ async function bundle(
         resolveId: (name) => (name === id ? id : undefined),
         load: (name) => (name === id ? source : undefined),
       },
-      ...(external ? [solid({ compiler: "native", solid: { generate: "dom" } })] : []),
     ],
     build: {
       write: false,
       minify: false,
-      lib: { entry: id, formats: [external ? "es" : "iife"], name: "fixture" },
-      rolldownOptions: external ? { external } : {},
+      lib: { entry: id, formats: ["iife"], name: "fixture" },
     },
   });
   if (!Array.isArray(result)) throw new Error("Expected fixture build output");
@@ -56,12 +46,10 @@ async function bundle(
 }
 
 beforeAll(async () => {
-  const { manifest, rendererPlugin } = await createLinkage("1.0.0", []);
-  linkedImports = manifest.imports;
-  [harness, compiled] = await Promise.all([
-    bundle(
-      resolve("packages/runtime/geomodforge-dom.ts"),
-      `
+  const { rendererPlugin } = await createLinkage("1.0.0", []);
+  harness = await bundle(
+    resolve("packages/runtime/geomodforge-dom.ts"),
+    `
       import { classicScript } from ${JSON.stringify(loader)};
       import { loadPage } from ${JSON.stringify(pageLoader)};
       import { generationMount } from ${JSON.stringify(generation)};
@@ -71,59 +59,28 @@ beforeAll(async () => {
       globalThis.controller = (bridge, showRetry) =>
         generationMount(bridge, () => true, "row", globalThis.stage, showRetry);
     `,
-      { plugins: [rendererPlugin] },
-    ),
-    bundle(
-      resolve("packages/runtime/geomodforge-page.tsx"),
-      `
-      import { createSignal, For, onCleanup } from "${rendererLinkage.specifiers.solid}";
-      export function TreasuryPage() {
-        const [count, setCount] = createSignal(0);
-        onCleanup(() => globalThis.cleaned++);
-        const buttonProps = { [${JSON.stringify(ledgerAttribute)}]: "cash" };
-        return <section><For each={[buttonProps]}>{props =>
-          <button {...props} onClick={() => setCount(count() + 1)}>{count()}</button>
-        }</For></section>;
-      }
-    `,
-      {
-        external: (id) =>
-          Object.values(rendererLinkage.specifiers).some(
-            (root) => id === root || id.startsWith(`${root}/`),
-          ),
-      },
-    ),
-  ]);
+    [rendererPlugin],
+  );
 });
 
 function classic(
   extra = "",
   registration = "register({ title: 'Treasury', component: TreasuryPage });",
-  source = compiled,
 ) {
-  let body = "";
-  let cursor = 0;
-  for (const node of parseAst(source).body) {
-    if (node.type !== "ImportDeclaration" && node.type !== "ExportNamedDeclaration") continue;
-    body += source.slice(cursor, node.start);
-    if (node.type === "ImportDeclaration") {
-      const specifier = String(node.source.value);
-      if (!node.specifiers.length) throw new Error(`Unsupported import: ${specifier}`);
-      for (const binding of node.specifiers) {
-        if (binding.type !== "ImportSpecifier") throw new Error(`Unsupported import: ${specifier}`);
-        const name =
-          binding.imported.type === "Identifier"
-            ? binding.imported.name
-            : String(binding.imported.value);
-        const hostKey = rendererLinkage.resolveImport(linkedImports, specifier, name);
-        body += `const ${binding.local.name} = imports[${JSON.stringify(hostKey)}];\n`;
-      }
-    }
-    cursor = node.end;
-  }
-  body += source.slice(cursor);
+  const { solid, web } = rendererLinkage.specifiers;
   return `globalThis.${rendererLinkage.broker}(document.currentScript, imports => {
-    ${body}
+    const createSignal = imports[${JSON.stringify(rendererLinkage.hostKey(solid, "createSignal"))}];
+    const onCleanup = imports[${JSON.stringify(rendererLinkage.hostKey(solid, "onCleanup"))}];
+    const insert = imports[${JSON.stringify(rendererLinkage.hostKey(web, "insert"))}];
+    function TreasuryPage() {
+      const [count, setCount] = createSignal(0);
+      onCleanup(() => globalThis.cleaned++);
+      const button = document.createElement("button");
+      button.dataset.ledger = "cash";
+      button.addEventListener("click", () => setCount(count() + 1));
+      insert(button, count);
+      return button;
+    }
     return register => { ${registration} };
   }); ${extra}`;
 }
@@ -157,20 +114,6 @@ function fixture(script: string | ((url: string) => Uint8Array | undefined)) {
       }>,
   };
 }
-
-test("the production author transform emits For, spread and createComponent, and linking rejects unsupported imports", () => {
-  for (const name of ["For", "spread", "createComponent"])
-    expect(compiled).toMatch(new RegExp(`import \\{[^}]*\\b${name}\\b`));
-  const root = rendererLinkage.specifiers.solid;
-  for (const [specifier, name] of [
-    [`${root}/internal`, "sharedConfig"],
-    [root, "missingExport"],
-  ] as const) {
-    expect(() =>
-      classic("", undefined, `import { ${name} } from "${specifier}";\n${compiled}`),
-    ).toThrow(`Unsupported import: ${specifier}:${name}`);
-  }
-});
 
 test.each([false, true])("mounts the emitted classic page with CSS %s", async (withCss) => {
   const { window, stage } = fixture(classic());

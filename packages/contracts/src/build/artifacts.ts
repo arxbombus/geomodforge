@@ -124,3 +124,5 @@ export type realmBuildOutput = {
   snippets: Partial<Record<bindingSlot, string>>;
   receipt?: boundBuildReceipt;
 };
+
+export const qualificationRunnerOption = { noCss: "--no-css" } as const;

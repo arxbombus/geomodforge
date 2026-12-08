@@ -29,7 +29,11 @@ export const rendererRoleRows = {
   },
 } as const;
 
+const broker = "__geomodforgeRegisterV1";
+const authorTransform = { compiler: "native", solid: { generate: "dom" } } as const;
+
 const linkageField = {
+  authorTransform: "authorTransform",
   version: "version",
   wrapper: "wrapper",
   broker: "broker",
@@ -43,10 +47,18 @@ const linkageField = {
   hostKey: "hostKey",
 } as const;
 
+const browserSpecifiers = { solid: "solid-js", web: "@solidjs/web" } as const;
+const signalsSpecifier = "@solidjs/signals" as const;
+
 export const rendererLinkage = {
   fields: linkageField,
   version: 1,
-  specifiers: { solid: "solid-js", web: "@solidjs/web" },
+  specifiers: browserSpecifiers,
+  implementationPackages: [...Object.values(browserSpecifiers), signalsSpecifier],
+  toolSpecifiers: { plugin: "@solidjs/vite-plugin", compiler: "@solidjs/compiler" },
+  pinKeys: { plugin: "plugin", compiler: "compiler", solid: "solid", web: "web" },
+  authorTransform,
+  wrapper: `globalThis.${broker}(document.currentScript, factory)`,
   hostKey(specifier: string, name: string): string {
     return `${specifier}:${name}`;
   },
@@ -63,7 +75,7 @@ export const rendererLinkage = {
   },
   directory: "linkage/v1",
   manifest: "renderer-linkage.json",
-  broker: "__geomodforgeRegisterV1",
+  broker,
   roles: { script: rendererRoleRows.script.path, optionalStyle: rendererRoleRows.style.path },
 } as const;
 
@@ -86,3 +98,13 @@ export type compiledEntry<Page> = (register: rendererRegistration<Page>) => void
 export const rendererOutlet = { attribute: "data-mods-part", value: scheme } as const;
 export const rendererBridgeKey = scheme;
 export const nativePresentationKey = "geomodforge.nativePresentation" as const;
+
+export type rendererLinkageManifest = Pick<
+  typeof rendererLinkage,
+  "version" | "broker" | "wrapper" | "roles" | "authorTransform"
+> & {
+  runtimeRange: string;
+  pins: Record<keyof typeof rendererLinkage.pinKeys, string>;
+  imports: Parameters<typeof rendererLinkage.resolveImport>[0];
+  reservedCommands: readonly string[];
+};

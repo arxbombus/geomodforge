@@ -77,8 +77,12 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "installer/platform": ["effect"],
   "installer/target": ["policy"],
   "installer/staging": ["effect"],
-  "authoring/index": ["composition", "project"],
-  "authoring/project": ["policy"],
+  "authoring/index": ["composition", "model", "project", "project/input", "compile", "package"],
+  "authoring/model": ["model"],
+  "authoring/project": ["policy", "model"],
+  "authoring/project/input": ["effect", "model"],
+  "authoring/compile": ["effect", "model"],
+  "authoring/package": ["effect", "model"],
   "bindings/index": ["composition", "generate-bindings", "targets"],
   "bindings/generate-bindings": ["composition", "targets", "source", "discovery", "emission"],
   "bindings/targets": ["model"],
@@ -155,6 +159,18 @@ const packageExternal: Readonly<Record<string, readonly externalScope[]>> = {
   cli: [ownProduction],
 };
 
+const authoringAccess: Readonly<Record<string, Pick<owner, "node" | "external">>> = {
+  "project/input": {
+    node: ["node:path"],
+    external: [{ ...ownProduction, spellings: ["vite"] }],
+  },
+  compile: {
+    node: ["node:fs/promises", "node:path", "node:module"],
+    external: [{ ...ownProduction, spellings: ["vite", "@solidjs/vite-plugin"] }],
+  },
+  package: { node: ["node:fs/promises", "node:path"] },
+};
+
 export const workspaceTargets: Readonly<Record<string, readonly string[]>> = {
   adapter: ["asar-source", "contracts"],
   bindings: ["contracts", "asar-source"],
@@ -205,10 +221,7 @@ export function identifyOwner(path: string): owner | undefined {
       node: true,
       external:
         pkg === "runtime" && relative === "page-generation.test.ts"
-          ? [
-              ...testExternal,
-              { ...rootDevelopment, spellings: ["@solidjs/vite-plugin", "jsdom", "vite"] },
-            ]
+          ? [...testExternal, { ...rootDevelopment, spellings: ["jsdom", "vite"] }]
           : pkg === "runtime" && relative === "package-contract/realm-outputs.test.ts"
             ? [...testExternal, { ...rootDevelopment, spellings: ["jsdom"] }]
             : testExternal,
@@ -237,6 +250,7 @@ export function identifyOwner(path: string): owner | undefined {
       : pkg === "runtime" && realm
         ? segments.slice(0, 2).join("/")
         : (segments[0] ?? "");
+  if (pkg === "authoring" && module === "project/input") group = module;
   if (pkg === "repository") {
     if (!path.startsWith("scripts/") && !/^[^/]+\.config\./.test(path)) return undefined;
     if (path === "scripts/test-support/platform-gates.ts") {
@@ -313,6 +327,7 @@ export function identifyOwner(path: string): owner | undefined {
       : {}),
     ...(packageExternal[pkg] ? { external: packageExternal[pkg] } : {}),
     ...(pkg === "repository" ? checkerAccess[group] : undefined),
+    ...(pkg === "authoring" ? authoringAccess[group] : undefined),
   };
 }
 

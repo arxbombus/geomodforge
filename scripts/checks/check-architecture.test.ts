@@ -710,3 +710,49 @@ test("release policy groups allow hash and byte operations and refuse filesystem
     ]);
   }
 });
+
+test("authoring policy can use contracts and SDK roots but cannot use host APIs or runtime internals", () => {
+  const path = "packages/authoring/src/project/resolve.ts";
+  const source = identifyOwner(path);
+  if (!source) throw new Error(`Unowned fixture: ${path}`);
+  const manifests = new Map([
+    [
+      "authoring",
+      {
+        dependencies: {
+          "@geomodforge/contracts": "workspace:*",
+          "@geomodforge/sdk": "workspace:*",
+        },
+      },
+    ],
+  ]);
+  expect(
+    evaluateGraph(
+      [
+        witness(path, "packages/contracts/src/index.ts", {
+          canonical: true,
+          spelling: "@geomodforge/contracts",
+        }),
+        witness(path, "packages/sdk/src/index.ts", {
+          canonical: true,
+          spelling: "@geomodforge/sdk",
+        }),
+      ],
+      manifests,
+    ),
+  ).toEqual([]);
+  expect(
+    evaluateGraph(
+      [
+        witness(path, "packages/runtime/src/shared/model.ts", { typeOnly: true }),
+        { path, spelling: "node:fs/promises", line: 1, typeOnly: false, builtin: true, source },
+      ],
+      manifests,
+    ),
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ rule: "foreign-private" }),
+      expect.objectContaining({ rule: "host" }),
+    ]),
+  );
+});

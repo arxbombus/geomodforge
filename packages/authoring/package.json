@@ -1,0 +1,24 @@
+{
+  "name": "@geomodforge/authoring",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@geomodforge/contracts": "workspace:*",
+    "@geomodforge/sdk": "workspace:*",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@solidjs/web": "2.0.4",
+    "solid-js": "2.0.4",
+    "vite": "8.4.1"
+  }
+}
