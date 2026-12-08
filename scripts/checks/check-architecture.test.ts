@@ -167,10 +167,15 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       "packages/adapter/src/reader.ts": 'import "fs"; import "@electron/asar";',
       "packages/adapter/package.json": JSON.stringify({
         name: "@geoplanetical-modkit/adapter",
-        dependencies: { "@geoplanetical-modkit/asar-source": "workspace:*" },
+        dependencies: {
+          "@geoplanetical-modkit/asar-source": "workspace:*",
+        },
       }),
       "packages/adapter/src/release/binding-sources.ts":
         'import "@geoplanetical-modkit/asar-source";',
+      "packages/bindings/package.json": library("bindings", { "@electron/asar": "4.3.4" }),
+      "packages/bindings/src/index.ts": "export const generate = 1;",
+      "packages/bindings/src/source/macos/path.ts": 'import "@electron/asar";',
       "packages/asar-source/package.json": library("asar-source"),
       "packages/asar-source/src/index.ts": 'export { read } from "./archive/reader.js";',
       "packages/asar-source/src/archive/reader.ts":
@@ -183,6 +188,24 @@ test("AC3: production parser checks TSX, erased imports, hosts and consumers", (
       expect(acyclic).toEqual({ status: 0, findings: [] });
       expect(acyclic.findings.filter(({ rule }) => rule === "group-cycle")).toEqual([]);
       const cases = [
+        [
+          "packages/adapter/src/alternate.ts",
+          'import "@geoplanetical-modkit/bindings";',
+          "@geoplanetical-modkit/bindings",
+          "workspace-dependency",
+        ],
+        [
+          "packages/bindings/src/discovery/path.ts",
+          'import "../source/macos/path.js";',
+          "../source/macos/path.js",
+          "layer",
+        ],
+        [
+          "packages/bindings/src/discovery/reader.ts",
+          'import "@electron/asar";',
+          "@electron/asar",
+          "host",
+        ],
         [
           "packages/adapter/src/sibling.ts",
           'import "@geoplanetical-modkit/asar-source";',

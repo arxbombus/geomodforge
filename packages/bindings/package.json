@@ -1,0 +1,21 @@
+{
+  "name": "@geoplanetical-modkit/bindings",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@geoplanetical-modkit/contracts": "workspace:*",
+    "@geoplanetical-modkit/asar-source": "workspace:*",
+    "@electron/asar": "4.3.4"
+  }
+}

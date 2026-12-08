@@ -230,3 +230,16 @@ export async function readAsar(archive: Pick<FileHandle, "read">, size: number) 
     },
   };
 }
+
+export async function readCheckedPacked(
+  archive: Pick<Awaited<ReturnType<typeof readAsar>>, "readPacked" | "entryAt">,
+  path: string,
+  maxBytes: number,
+  check: (expected: string, observed: string, label: string) => void,
+) {
+  const bytes = await archive.readPacked(path, maxBytes);
+  const { integrity } = archive.entryAt(path);
+  check("SHA256", integrity?.algorithm ?? "", `ASAR integrity algorithm for ${path}`);
+  check(integrity?.hash ?? "", sha256(bytes), `ASAR integrity hash for ${path}`);
+  return bytes;
+}

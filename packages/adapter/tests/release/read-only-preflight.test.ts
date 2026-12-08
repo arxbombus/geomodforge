@@ -4,14 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { CodeSignatureError } from "../../src/platform/macos/code-signature.ts";
-import { packedPaths } from "../../src/release/binding-catalog.ts";
 import {
   classifyPreflight,
   classifyWithProfile,
   verifyMacBaseline,
 } from "../../src/release/read-only-preflight.ts";
 
-import { fixture } from "./fixtures/preflight-image.ts";
+import { fixture, packedPaths } from "./fixtures/preflight-image.ts";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -28,19 +27,6 @@ test("classifies a complete synthetic image", async () => {
   const { paths, profile } = await fixture(await inputs());
   const result = await classifyWithProfile(paths, profile);
   expect(result.status).toBe("clean");
-  if (result.status === "clean") expect(result.bindings).toHaveLength(23);
-});
-
-test("reports duplicate binding after matching synthetic fingerprints and integrity", async () => {
-  const { paths, profile } = await fixture(await inputs(), { duplicate: true });
-  expect(await classifyWithProfile(paths, profile)).toMatchObject({
-    status: "refused",
-    reason: "binding-cardinality",
-    binding: "main-scheme",
-    path: packedPaths[0],
-    expected: 1,
-    observed: 2,
-  });
 });
 
 test("refuses an unrelated same-length packed entry edit", async () => {
@@ -311,7 +297,6 @@ test.each(["clean", "mismatch"])(
             appId: "1",
             buildId: "2",
           });
-          expect(actual.bindings).toHaveLength(23);
         }
       }
     } finally {
@@ -334,11 +319,11 @@ test("classifies headers with deep directories and deep package metadata", async
   expect(result.status).toBe("clean");
 });
 
-test("verifies a pinned Mac image independently of binding cardinality", async () => {
+test("verifies a pinned Mac image", async () => {
   const original = await inputs();
   const gameRoot = await realpath(original.gameRoot);
   const paths = { gameRoot, manifestPath: join(gameRoot, "manifest.acf") };
-  const { profile: base } = await fixture(paths, { duplicate: true });
+  const { profile: base } = await fixture(paths);
   const bundle = "Geoplanetical.app";
   const executable = Buffer.alloc(8);
   executable.writeUInt32LE(0xfeedfacf);

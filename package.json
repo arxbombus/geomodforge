@@ -16,7 +16,7 @@
     "installer": "node scripts/installer.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "typecheck": "pnpm run typecheck:tooling && pnpm run typecheck:sdk && pnpm run typecheck:cli && pnpm run typecheck:contracts && pnpm run typecheck:asar-source",
+    "typecheck": "pnpm run typecheck:tooling && pnpm run typecheck:sdk && pnpm run typecheck:cli && pnpm run typecheck:contracts && pnpm run typecheck:asar-source && pnpm run typecheck:bindings",
     "typecheck:tooling": "tsc --noEmit -p tsconfig.json",
     "typecheck:sdk": "tsc --noEmit -p packages/sdk/tsconfig.json",
     "typecheck:cli": "tsc --noEmit -p packages/cli/tsconfig.json",
@@ -24,16 +24,19 @@
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
     "build:js": "tsdown --config tsdown.config.ts",
     "build:types": "tsc -p packages/sdk/tsconfig.build.json && tsc -p packages/contracts/tsconfig.build.json",
-    "build": "pnpm run build:js && pnpm run build:types && pnpm run build:asar-source",
+    "build": "pnpm run build:js && pnpm run build:types && pnpm run build:asar-source && pnpm run build:bindings",
     "test": "vitest run",
     "test:fast": "vitest run --project source",
     "test:package": "vitest run --project package",
     "test:watch": "vitest",
     "test:watch:fast": "vitest --project source",
     "check": "pnpm run lint && pnpm run typecheck:tooling",
-    "prepare": "pnpm run build:asar-source",
+    "prepare": "pnpm run build:contracts && pnpm run build:asar-source && pnpm run build:bindings",
     "build:asar-source": "tsdown --config tsdown.asar-source.config.ts && tsc -p packages/asar-source/tsconfig.build.json",
-    "typecheck:asar-source": "tsc --noEmit -p packages/asar-source/tsconfig.json"
+    "typecheck:asar-source": "tsc --noEmit -p packages/asar-source/tsconfig.json",
+    "build:contracts": "tsdown --config tsdown.config.ts --filter contracts && tsc -p packages/contracts/tsconfig.build.json",
+    "build:bindings": "tsdown --config tsdown.bindings.config.ts && tsc -p packages/bindings/tsconfig.build.json",
+    "typecheck:bindings": "tsc --noEmit -p packages/bindings/tsconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
@@ -42,6 +45,7 @@
     "@types/node": "24.19.4",
     "tsdown": "0.23.8",
     "typescript": "7.0.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "@geoplanetical-modkit/bindings": "workspace:*"
   }
 }

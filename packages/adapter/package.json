@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@geoplanetical-modkit/asar-source": "workspace:*"
+    "@geoplanetical-modkit/asar-source": "workspace:*",
+    "@geoplanetical-modkit/contracts": "workspace:*"
   }
 }

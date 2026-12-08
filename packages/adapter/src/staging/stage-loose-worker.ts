@@ -1,9 +1,9 @@
 import type { BigIntStats } from "node:fs";
 import { type FileHandle, lstat, open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { bindingCatalog, looseWorkerPath, workerEntryPath } from "../release/binding-catalog.ts";
 import { readWorker, sha256 } from "../release/binding-sources.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+import { workerEntryPath } from "../release/worker-entry.ts";
 import {
   checkValue,
   detail,
@@ -23,31 +23,11 @@ import { workerStagePayload } from "./worker-stage-payload.ts";
 
 const payloadSha256 = "f382e6924e320c1ebef2590cadc6e9e0685768bf11ea36ff72375cf8110f53b6";
 const blockSize = 4 * 1024 * 1024;
-const bindingName = "worker-campaign-boot";
 
 export async function stageLooseWorker(target: checkedTarget, stageDir: stageDirectory) {
   const { worker, workerSnapshot, profile } = target;
   const name = "simulation-worker.bundle.js";
   const stagedPath = join(stageDir.path, name);
-  const ranges = target.preflight.bindings.filter((entry) => entry.name === bindingName);
-  const range = ranges[0];
-  const binding = bindingCatalog.find((entry) => entry.name === bindingName);
-  if (
-    ranges.length !== 1 ||
-    !binding ||
-    !range ||
-    range.source.kind !== "loose" ||
-    range.source.path !== looseWorkerPath ||
-    (!profile.bundle && profile.looseWorker.path !== looseWorkerPath)
-  ) {
-    return {
-      ...refusal("binding-cardinality", worker, "Expected one loose worker boot binding."),
-      binding: bindingName,
-      expected: 1,
-      observed: ranges.length,
-    };
-  }
-
   let operation = "open locked worker";
   let path = worker;
   const closeFailures: rawFileDiagnostic[] = [];
@@ -96,9 +76,6 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
     }
   }
 
-  const { startByte, endByte } = range;
-  const literal = Buffer.from(binding.literal, "utf8");
-
   async function stage() {
     operation = "read locked worker";
     const opened = await source.stat({ bigint: true });
@@ -113,32 +90,19 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
 
     const original = await readWorker(source, size, profile);
 
-    if (
-      !Number.isSafeInteger(startByte) ||
-      !Number.isSafeInteger(endByte) ||
-      startByte < 0 ||
-      endByte > original.length ||
-      endByte - startByte !== literal.length ||
-      !original.subarray(startByte, endByte).equals(literal)
-    ) {
-      return changed("Locked worker boot binding range changed.");
-    }
-
     operation = "verify worker payload";
     const payload = workerStagePayload();
     checkValue(payloadSha256, sha256(payload), "worker payload hash");
-    const candidate = Buffer.concat([
-      original.subarray(0, startByte),
-      payload,
-      original.subarray(startByte),
-    ]);
+    const separator = Buffer.from("\n");
+    const payloadOffset = original.length + separator.length;
+    const candidate = Buffer.concat([original, separator, payload]);
     const plan = {
       targetPath: worker,
       workerEntryPath,
       path: stagedPath,
       originalSizeBytes: profile.looseWorker.sizeBytes,
       originalSha256: profile.looseWorker.sha256,
-      payloadOffset: startByte,
+      payloadOffset,
       payloadSizeBytes: payload.length,
       payloadSha256,
       sizeBytes: candidate.length,
@@ -186,7 +150,7 @@ export async function stageLooseWorker(target: checkedTarget, stageDir: stageDir
       checkValue(plan.sizeBytes, bytes.length, "staged worker length");
       checkValue(
         payloadSha256,
-        sha256(bytes.subarray(startByte, startByte + payload.length)),
+        sha256(bytes.subarray(payloadOffset, payloadOffset + payload.length)),
         "staged worker payload hash",
       );
       const hash = sha256(bytes);

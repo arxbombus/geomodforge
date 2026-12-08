@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
 import { inspectGameState } from "../../src/platform/windows/game-state.ts";
-import { workerEntryPath } from "../../src/release/binding-catalog.ts";
+import { workerEntryPath } from "../../src/release/worker-entry.ts";
 import { InputChanged, refusal } from "../../src/shared/install-errors.ts";
 import { withInstallTarget } from "../../src/transaction/install-transaction.ts";
 import { publishInstallTransaction } from "../../src/transaction/publish-install-transaction.ts";

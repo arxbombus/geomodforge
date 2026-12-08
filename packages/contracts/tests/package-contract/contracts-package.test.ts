@@ -292,6 +292,8 @@ test("AC2: authoring and admission share the built version matcher", async () =>
       "decodeCompiledDescriptor",
       "decodeTreasuryReply",
       "decodeTreasuryRequest",
+      "macBuild",
+      "macHeader",
       "matchVersionRange",
       "reservedDescriptorKey",
       "reservedDescriptorPath",

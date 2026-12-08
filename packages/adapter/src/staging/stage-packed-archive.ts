@@ -2,14 +2,9 @@ import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  bindingCatalog,
-  matchBindings,
-  packedPaths,
-  workerEntryPath,
-} from "../release/binding-catalog.ts";
-import { readAsar, readPackedBindings, sha256 } from "../release/binding-sources.ts";
+import { readAsar, sha256, verifyArchiveIdentity } from "../release/binding-sources.ts";
 import { sameFileSnapshot } from "../release/read-only-preflight.ts";
+import { workerEntryPath } from "../release/worker-entry.ts";
 import {
   checkValue,
   detail,
@@ -26,15 +21,10 @@ import {
 import { pathKey, realpath } from "../transaction/installer-lock.ts";
 
 const edits = [
-  ["main-game-window", "/* geomodkit-stage-main */"],
-  ["preload-desktop", "/* geomodkit-stage-preload */"],
-  ["renderer-shell", "/* geomodkit-stage-renderer */"],
+  ["electron/main.js", "/* geomodkit-stage-main */"],
+  ["electron/preload.js", "/* geomodkit-stage-preload */"],
+  ["renderer/app.bundle.js", "/* geomodkit-stage-renderer */"],
 ] as const;
-const selectedBindings = edits.map(([name]) => {
-  const binding = bindingCatalog.find((entry) => entry.name === name);
-  if (!binding) throw new Error(`Missing staging binding ${name}`);
-  return binding;
-});
 const chunkSize = 1024 * 1024;
 
 function blockHashes(bytes: Buffer, blockSize: number) {
@@ -113,39 +103,19 @@ export async function stagePackedArchive(
     const size = Number(asarSnapshot.size);
     checkValue(profile.asar.sizeBytes, size, "ASAR size");
     const archive = await readAsar(source, size, profile.asar.headerJsonSha256);
-    const sources = await readPackedBindings(archive, profile);
-    const matches = matchBindings(sources, selectedBindings);
-    if (!matches.ok) return { ...changed(), detail: "Selected binding cardinality changed." };
+    verifyArchiveIdentity(archive, profile);
 
     const editor = archive.copyHeader();
     let offset = size - archive.dataStart;
     const replacements = new Map<string, Buffer>();
-    for (const [index, [, payload]] of edits.entries()) {
-      const entryPath = packedPaths[index];
-      const range = matches.inventory[index];
-      if (!entryPath || !range) return changed();
-      const locked = target.preflight.bindings.find((binding) => binding.name === range.name);
-      const bytes = sources.get(entryPath);
-      if (
-        !bytes ||
-        range.source.path !== entryPath ||
-        locked?.source.path !== entryPath ||
-        locked.source.kind !== range.source.kind ||
-        locked.startByte !== range.startByte ||
-        locked.endByte !== range.endByte
-      ) {
-        return { ...changed(), detail: `Locked binding range changed for ${entryPath}` };
-      }
+    for (const [entryPath, payload] of edits) {
+      const bytes = await archive.readPacked(entryPath, 128 * 1024 * 1024);
       const entry = editor.entryAt(entryPath);
       const blockSize = entry.integrity?.blockSize;
       if (blockSize === undefined || !Number.isSafeInteger(blockSize) || blockSize <= 0) {
         throw new Error(`Invalid original block size for ${entryPath}`);
       }
-      const replacement = Buffer.concat([
-        bytes.subarray(0, range.startByte),
-        Buffer.from(payload, "utf8"),
-        bytes.subarray(range.startByte),
-      ]);
+      const replacement = Buffer.concat([bytes, Buffer.from(`\n${payload}`)]);
       entry.offset = String(offset);
       entry.size = replacement.length;
       entry.integrity = {

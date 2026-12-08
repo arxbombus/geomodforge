@@ -1,15 +1,17 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import {
-  bindingCatalog,
-  looseWorkerPath,
-  packedPaths,
-  workerEntryPath,
-} from "../../../src/release/binding-catalog.ts";
 import { sha256 } from "../../../src/release/binding-sources.ts";
 import { classifyWithProfile } from "../../../src/release/read-only-preflight.ts";
 import { type releaseProfile, supportedRelease } from "../../../src/release/release-profile.ts";
+import { workerEntryPath } from "../../../src/release/worker-entry.ts";
 import type { checkedTarget } from "../../../src/transaction/install-transaction.ts";
+
+export const packedPaths = [
+  "electron/main.js",
+  "electron/preload.js",
+  "renderer/app.bundle.js",
+] as const;
+const looseWorkerPath = `resources/app.asar.unpacked/${workerEntryPath}`;
 
 function peImage(integrity: releaseProfile["archiveIntegrity"], digest: string) {
   const image = Buffer.alloc(1024);
@@ -55,8 +57,6 @@ function peImage(integrity: releaseProfile["archiveIntegrity"], digest: string) 
 export async function fixture(
   paths: { gameRoot: string; manifestPath: string },
   options: {
-    duplicate?: boolean;
-    selectedCount?: 0 | 2;
     multiBlock?: boolean;
     transformWorker?: (bytes: Buffer) => Buffer;
     badIntegrity?: boolean;
@@ -66,22 +66,13 @@ export async function fixture(
 ) {
   const version = "0.0.1";
   const manifest = Buffer.from('"AppState" { "appid" "1" "buildid" "2" }');
-  const bindingBytes = (path: string) =>
+  const scriptBytes = (path: string) =>
     Buffer.from(
-      bindingCatalog
-        .filter((entry) => entry.source.path === path)
-        .flatMap((entry, index) =>
-          entry.name === "main-game-window" && options.selectedCount !== undefined
-            ? Array<string>(options.selectedCount).fill(entry.literal)
-            : options.duplicate && path === packedPaths[0] && index === 0
-              ? [entry.literal, entry.literal]
-              : [entry.literal],
-        )
-        .join("\n") +
+      `/* Synthetic script: ${path} */` +
         (options.multiBlock && path === packedPaths[2] ? " ".repeat(4 * 1024 * 1024) : ""),
     );
-  const workerBindings = bindingBytes(looseWorkerPath);
-  const worker = options.transformWorker?.(workerBindings) ?? workerBindings;
+  const workerBytes = scriptBytes(workerEntryPath);
+  const worker = options.transformWorker?.(workerBytes) ?? workerBytes;
   type Entry = {
     files?: Record<string, Entry>;
     size?: number;
@@ -105,7 +96,7 @@ export async function fixture(
   const parts: Buffer[] = [];
   let offset = 0;
   for (const [path, bytes] of [
-    ...packedPaths.map((path) => [path, bindingBytes(path)] as const),
+    ...packedPaths.map((path) => [path, scriptBytes(path)] as const),
     ["package.json", Buffer.from(JSON.stringify({ version }))],
     ["unrelated.txt", Buffer.from("A")],
   ] as const) {

@@ -3,8 +3,8 @@ import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { bindingCatalog, workerEntryPath } from "../../src/release/binding-catalog.ts";
 import { readWorker } from "../../src/release/binding-sources.ts";
+import { workerEntryPath } from "../../src/release/worker-entry.ts";
 import { InputMismatch } from "../../src/shared/install-errors.ts";
 import { stageLooseWorker } from "../../src/staging/stage-loose-worker.ts";
 import { workerStagePayload } from "../../src/staging/worker-stage-payload.ts";
@@ -28,7 +28,6 @@ vi.mock("node:fs/promises", async (original) => {
   };
 });
 
-const windows = test.runIf(process.platform === "win32");
 const roots: string[] = [];
 afterEach(async () => {
   overrideOpen.mockReset();
@@ -40,7 +39,6 @@ afterEach(async () => {
 const payload = Buffer.from("/* geomodkit-worker-stage-placeholder */");
 const blockSize = 4194304;
 const name = "simulation-worker.bundle.js";
-const boot = bindingCatalog.find(({ name }) => name === "worker-campaign-boot")?.literal ?? "";
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 async function setup(
@@ -91,7 +89,7 @@ test("verifies the splice and ordered block integrity while retaining the origin
       Buffer.concat([Buffer.alloc(blockSize, 65), Buffer.alloc(blockSize, 66), bindings]),
     true,
   );
-  const offset = bytes.indexOf(boot);
+  const offset = bytes.length + 1;
   expect(offset).toBeGreaterThanOrEqual(2 * blockSize);
   expect(
     await run((target) =>
@@ -99,11 +97,7 @@ test("verifies the splice and ordered block integrity while retaining the origin
         const staged = await stageLooseWorker(target, stage);
         if ("status" in staged) throw new Error(JSON.stringify(staged));
         const actual = await readFile(staged.path);
-        const expected = Buffer.concat([
-          bytes.subarray(0, offset),
-          payload,
-          bytes.subarray(offset),
-        ]);
+        const expected = Buffer.concat([bytes, Buffer.from("\n"), payload]);
         expect(actual.equals(expected)).toBe(true);
         expect(staged).toMatchObject({
           path: join(stage.path, name),
@@ -203,18 +197,6 @@ test("rejects a same-length change to the payload and permits retry", async () =
   await cleaned();
 });
 
-windows("refuses a duplicate worker binding before the staging callback", async () => {
-  const { run, hashes, before } = await setup((bytes) => Buffer.concat([bytes, Buffer.from(boot)]));
-  const use = vi.fn(async () => undefined);
-  expect(await run(use)).toMatchObject({
-    reason: "binding-cardinality",
-    binding: "worker-campaign-boot",
-    observed: 2,
-  });
-  expect(use).not.toHaveBeenCalled();
-  expect(await hashes()).toEqual(before);
-});
-
 test.each(["payload", "whole file", "payload plus close failure"])(
   "rejects a readback fault in the %s hash",
   async (kind) => {
@@ -232,13 +214,13 @@ test.each(["payload", "whole file", "payload plus close failure"])(
           if (path !== stagedPath || flags !== "r") return;
           return (async () => {
             const corrupted = await readFile(stagedPath);
-            const bootOffset = bytes.indexOf(boot);
-            const offset = kind === "whole file" ? corrupted.length - 1 : bootOffset;
+            const payloadOffset = bytes.length + 1;
+            const offset = kind === "whole file" ? 0 : payloadOffset;
             const digest = () =>
               hash(
                 kind === "whole file"
                   ? corrupted
-                  : corrupted.subarray(bootOffset, bootOffset + payload.length),
+                  : corrupted.subarray(payloadOffset, payloadOffset + payload.length),
               );
             expected = digest();
             corrupted.writeUInt8(corrupted.readUInt8(offset) ^ 1, offset);

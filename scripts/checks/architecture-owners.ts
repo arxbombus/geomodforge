@@ -30,7 +30,7 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "sdk/gameplay": ["model"],
   "sdk/project": ["model"],
   "sdk/ui": ["policy", "project", "gameplay"],
-  "adapter/legacy": ["effect"],
+  "adapter/source": ["effect"],
   "cli/geomodkit": ["composition", "run-cli"],
   "cli/run-cli": ["composition"],
   "cli/run-installer": ["composition"],
@@ -47,8 +47,12 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "installer/staging": ["effect"],
   "authoring/index": ["composition", "project"],
   "authoring/project": ["policy"],
-  "bindings/index": ["composition", "source"],
-  "bindings/source": ["effect"],
+  "bindings/index": ["composition", "generate-bindings"],
+  "bindings/generate-bindings": ["composition", "targets", "source", "discovery", "emission"],
+  "bindings/targets": ["model"],
+  "bindings/discovery": ["policy", "targets"],
+  "bindings/emission": ["policy", "targets"],
+  "bindings/source": ["effect", "targets"],
   "release/index": ["composition"],
   "asar-source/index": ["composition", "archive"],
   "asar-source/archive": ["effect"],
@@ -118,7 +122,7 @@ const packageExternal: Readonly<Record<string, readonly externalScope[]>> = {
 };
 
 export const workspaceTargets: Readonly<Record<string, readonly string[]>> = {
-  adapter: ["asar-source"],
+  adapter: ["asar-source", "contracts"],
   bindings: ["contracts", "asar-source"],
   installer: ["contracts", "asar-source"],
   runtime: ["contracts", "sdk"],
@@ -178,7 +182,7 @@ export function identifyOwner(path: string): owner | undefined {
       : undefined;
   let group =
     pkg === "adapter"
-      ? "legacy"
+      ? "source"
       : pkg === "runtime" && realm
         ? segments.slice(0, 2).join("/")
         : (segments[0] ?? "");
@@ -235,6 +239,9 @@ export function identifyOwner(path: string): owner | undefined {
     node:
       ["adapter", "cli"].includes(pkg) ||
       (layer === "effect" && ["asar-source", "bindings", "installer"].includes(pkg)),
+    ...(pkg === "bindings" && group === "source"
+      ? { external: [{ ...ownProduction, spellings: ["@electron/asar"] }] }
+      : {}),
     ...(packageExternal[pkg] ? { external: packageExternal[pkg] } : {}),
     ...(pkg === "repository" ? checkerAccess[group] : undefined),
   };

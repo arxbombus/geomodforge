@@ -18,14 +18,14 @@ import { join, relative, sep } from "node:path";
 import { extractFile, getRawHeader, statFile } from "@electron/asar";
 import { afterEach, expect, test, vi } from "vitest";
 import * as signatureTools from "../../src/platform/macos/code-signature.ts";
-import { bindingCatalog, packedPaths, workerEntryPath } from "../../src/release/binding-catalog.ts";
+import { workerEntryPath } from "../../src/release/worker-entry.ts";
 import { stagePackedArchive } from "../../src/staging/stage-packed-archive.ts";
 import {
   withInstallTarget,
   withStageDirectory,
 } from "../../src/transaction/install-transaction.ts";
 import { createMacInstallImage } from "../release/fixtures/durable-format-image.ts";
-import { checkedFixture, fixture } from "../release/fixtures/preflight-image.ts";
+import { checkedFixture, fixture, packedPaths } from "../release/fixtures/preflight-image.ts";
 
 const { redirect, overrideOpen } = vi.hoisted(() => ({ redirect: vi.fn(), overrideOpen: vi.fn() }));
 vi.mock("node:fs/promises", async (original) => {
@@ -129,22 +129,14 @@ test("independently resolves exact replacements and verifies archive and block h
     expect(staged.sha256).toBe(hash(stagedBytes));
     expect(staged.headerJsonSha256).toBe(hash(raw.headerString));
     expect(getRawHeader(archive).headerString).not.toBe(raw.headerString);
-    for (const [index, name, tag] of [
-      [0, "main-game-window", "main"],
-      [1, "preload-desktop", "preload"],
-      [2, "renderer-shell", "renderer"],
+    for (const [index, tag] of [
+      [0, "main"],
+      [1, "preload"],
+      [2, "renderer"],
     ] as const) {
       const path = packedPaths[index];
       const source = extractFile(archive, path);
-      const binding = bindingCatalog.find((entry) => entry.name === name);
-      if (!binding) throw new Error("Missing fixture binding.");
-      const start = source.indexOf(binding.literal);
-      expect(start).toBeGreaterThanOrEqual(0);
-      const expected = Buffer.concat([
-        source.subarray(0, start),
-        Buffer.from(`/* geomodkit-stage-${tag} */`),
-        source.subarray(start),
-      ]);
+      const expected = Buffer.concat([source, Buffer.from(`\n/* geomodkit-stage-${tag} */`)]);
       expect(verifyEntry(staged.path, path).equals(expected)).toBe(true);
     }
     const renderer = statFile(staged.path, packedPaths[2]);
@@ -189,21 +181,6 @@ test("independently resolves exact replacements and verifies archive and block h
   expect(result).toBe("verified");
   await unchanged(undefined, false, true);
 });
-
-windows.each([0, 2] as const)(
-  "rejects selected binding count %s before staging",
-  async (selectedCount) => {
-    const { paths, options, unchanged } = await setup({ selectedCount });
-    const use = vi.fn(async () => undefined);
-    expect(await withInstallTarget(paths, use, options)).toMatchObject({
-      reason: "binding-cardinality",
-      binding: "main-game-window",
-      observed: selectedCount,
-    });
-    expect(use).not.toHaveBeenCalled();
-    await unchanged(undefined, true);
-  },
-);
 
 windows("refuses a redirected directory before stage artifact I/O", async () => {
   const { root, paths, options, unchanged } = await setup();

@@ -8,12 +8,10 @@ import { findInterruptedProbe } from "../platform/macos/interrupted-probe.ts";
 import { verifyArm64MachO } from "../platform/macos/mach-o.ts";
 import { macRelease } from "../platform/macos/release-profile.ts";
 import { checkValue, detail, InputMismatch } from "../shared/install-errors.ts";
-import { type BindingRange, looseWorkerPath, matchBindings } from "./binding-catalog.ts";
 import {
   AsarMemberError,
   decode,
   readAsar,
-  readPackedBindings,
   readRange,
   readWorker,
   sha256,
@@ -31,7 +29,6 @@ type Reason =
   | "unsupported-identity"
   | "fingerprint-mismatch"
   | "integrity-mismatch"
-  | "binding-cardinality"
   | "missing-input"
   | "malformed-input"
   | "unreadable-input"
@@ -47,14 +44,12 @@ export type PreflightResult =
         appId: string;
         buildId: string;
       };
-      bindings: readonly BindingRange[];
     }
   | {
       status: "refused";
       reason: Reason;
       path: string;
       detail: string;
-      binding?: string;
       expected?: string | number;
       observed?: string | number;
     };
@@ -249,7 +244,7 @@ async function scan(
 
     await checkFingerprints();
     const worker = await input(join(resolve(inputs.gameRoot), profile.looseWorker.path));
-    const workerBytes = await readWorker(worker.file, worker.size, profile);
+    await readWorker(worker.file, worker.size, profile);
 
     mismatch = "integrity-mismatch";
     path = executablePath;
@@ -306,25 +301,11 @@ async function scan(
       }
     }
     path = archivePath;
-    const sources = await readPackedBindings(asar, profile);
-    sources.set(looseWorkerPath, workerBytes);
-    const bindings = matchBindings(sources);
+    mismatch = "integrity-mismatch";
+    verifyArchiveIdentity(asar, profile);
 
     mismatch = "input-changed";
     for (const verify of verifyUnchanged) await verify();
-    if (!bindings.ok) {
-      const [failure] = bindings.failures;
-      if (!failure) throw new Error("missing binding diagnostic");
-      return {
-        status: "refused",
-        reason: "binding-cardinality",
-        path: failure.source.path,
-        detail: "binding match count mismatch",
-        binding: failure.name,
-        expected: failure.expected,
-        observed: failure.actual,
-      };
-    }
     return {
       status: "clean",
       release: {
@@ -334,7 +315,6 @@ async function scan(
         appId,
         buildId,
       },
-      bindings: bindings.inventory,
     };
   } catch (error) {
     const message = detail(error);
