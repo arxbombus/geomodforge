@@ -1,0 +1,515 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { expect, test } from "vitest";
+import { type edge, evaluateGraph } from "./architecture-graph.ts";
+import { identifyOwner } from "./architecture-owners.ts";
+import { scanArchitecture } from "./check-architecture.ts";
+
+function witness(path: string, targetPath: string, flags: Partial<edge> = {}): edge {
+  const source = identifyOwner(path);
+  const target = identifyOwner(targetPath);
+  if (!source || !target) throw new Error(`Unowned fixture: ${path} → ${targetPath}`);
+  return {
+    path,
+    targetPath,
+    spelling: targetPath,
+    line: 2,
+    typeOnly: true,
+    source,
+    target,
+    ...flags,
+  };
+}
+
+test("AC3: legal groups and canonical public roots", () => {
+  expect(
+    evaluateGraph(
+      [
+        witness("packages/sdk/src/index.ts", "packages/sdk/src/ui.ts"),
+        witness("packages/sdk/src/ui.tsx", "packages/sdk/src/project.ts"),
+        witness("packages/authoring/src/project/read.ts", "packages/contracts/src/index.ts", {
+          canonical: true,
+          spelling: "@geoplanetical-modkit/contracts",
+        }),
+        witness("packages/runtime/src/preload/index.ts", "packages/runtime/src/shared/value.ts"),
+        witness("packages/sdk/tests/local.test.ts", "packages/sdk/src/index.ts", {
+          canonical: true,
+        }),
+        witness("packages/sdk/tests/local.test.ts", "packages/sdk/package.json"),
+      ],
+      new Map([
+        ["authoring", { dependencies: { "@geoplanetical-modkit/contracts": "workspace:*" } }],
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+test("AC3: forbidden layer, group, realm and foreign private edges", () => {
+  for (const [path, target, rule] of [
+    ["packages/sdk/src/project.ts", "packages/sdk/src/ui.tsx", "layer"],
+    ["packages/contracts/src/version/range.ts", "packages/contracts/src/mod/identity.ts", "group"],
+    [
+      "packages/runtime/src/preload/host-bridge.ts",
+      "packages/runtime/src/renderer/session.ts",
+      "realm",
+    ],
+    ["packages/installer/src/target/index.ts", "packages/installer/src/platform/index.ts", "layer"],
+    ["packages/cli/tests/read.test.ts", "packages/sdk/tests/helper.ts", "foreign-private"],
+    ["packages/cli/tests/read.test.ts", "packages/sdk/src/project.ts", "foreign-private"],
+  ] as const) {
+    expect(evaluateGraph([witness(path, target)])).toContainEqual({ path, target, line: 2, rule });
+  }
+});
+
+function withTree(files: Record<string, string>, inspect: (root: string) => void): void {
+  const root = mkdtempSync(join(tmpdir(), "modkit-architecture-"));
+  try {
+    for (const [path, contents] of Object.entries(files)) write(root, path, contents);
+    inspect(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    expect(existsSync(root)).toBe(false);
+  }
+}
+
+function write(root: string, path: string, contents: string): void {
+  const file = join(root, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, contents);
+}
+
+function library(name: string, dependencies: Record<string, string> = {}): string {
+  return JSON.stringify({
+    name: `@geoplanetical-modkit/${name}`,
+    dependencies,
+    exports: { ".": { import: "./dist/index.js", types: "./dist/index.d.ts" } },
+  });
+}
+
+test("AC3: production scan resolves inherited aliases from their defining directory", () => {
+  withTree(
+    {
+      "package.json": '{"name":"fixture"}',
+      "tsconfig.json": '{"extends":"./config/base.json"}',
+      "config/base.json":
+        '{"compilerOptions":{"paths":{"private-target":["../packages/installer/src/target/select.js"]}}}',
+      "packages/installer/package.json": library("installer"),
+      "packages/installer/src/index.ts": 'export { select } from "./target/select.js";',
+      "packages/installer/src/target/select.ts": "export const select = 1;",
+      "scripts/consumer.ts": "export const allowed = 1;",
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({ status: 0, findings: [] });
+      write(root, "scripts/consumer.ts", '\nimport "private-target";');
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [
+          {
+            path: "scripts/consumer.ts",
+            line: 2,
+            target: "private-target",
+            rule: "foreign-private",
+          },
+        ],
+      });
+      const lock = readFileSync(new URL("../../pnpm-lock.yaml", import.meta.url), "utf8");
+      expect(
+        scanArchitecture(root, lock.replace(/^ {6}rolldown: [0-9].*$/gm, "      rolldown: 0.0.0")),
+      ).toEqual({
+        status: 1,
+        findings: [
+          {
+            path: "pnpm-lock.yaml",
+            line: 1,
+            target: expect.stringContaining("Rolldown pin mismatch"),
+            rule: "toolchain",
+          },
+        ],
+      });
+      write(root, "config/base.json", '{"compilerOptions":{"baseUrl":"."}}');
+      expect(scanArchitecture(root).findings).toContainEqual({
+        path: "tsconfig.json",
+        line: 1,
+        target: expect.stringContaining("baseUrl"),
+        rule: "config",
+      });
+    },
+  );
+});
+
+test("AC3: production parser checks TSX, erased imports, hosts and consumers", () => {
+  withTree(
+    {
+      "package.json": '{"devDependencies":{"@electron/asar":"4.3.4","vitest":"5.1.2"}}',
+      "packages/sdk/package.json": library("sdk"),
+      "packages/sdk/src/index.ts": 'export { project } from "./project.js";',
+      "packages/sdk/src/project.ts": "export const project = 1;",
+      "packages/sdk/src/ui.tsx":
+        'import { project } from "./project.js"; export const ui = <div>{project}</div>;',
+      "packages/sdk/tests/local.test.ts":
+        'import "@geoplanetical-modkit/sdk"; import "../package.json"; import "../src/project.js"; import "./helper.ts"; import "vitest";',
+      "packages/sdk/tests/helper.ts": "export const helper = 1;",
+      "packages/contracts/package.json": library("contracts"),
+      "packages/contracts/src/index.ts": 'export { id } from "./mod/identity.js";',
+      "packages/contracts/src/mod/identity.ts": "export const id = 1;",
+      "packages/authoring/package.json": library("authoring", {
+        "@geoplanetical-modkit/contracts": "workspace:*",
+      }),
+      "packages/authoring/src/index.ts": 'export { author } from "./project/author.js";',
+      "packages/authoring/src/project/author.ts":
+        'export { id as author } from "@geoplanetical-modkit/contracts";',
+      "packages/runtime/src/preload/index.ts": 'import "../shared/shared.js";',
+      "packages/runtime/src/shared/shared.ts": "export const shared = 1;",
+      "packages/runtime/src/renderer/session.ts": "export type session = string;",
+      "packages/adapter/src/reader.ts": 'import "fs"; import "@electron/asar";',
+      "packages/asar-source/src/reader/read.ts": 'import "node:fs";',
+      "packages/installer/src/target/select.ts": "export const select = 1;",
+      "packages/installer/src/platform/write.ts": "export const write = 1;",
+    },
+    (root) => {
+      const acyclic = scanArchitecture(root);
+      expect(acyclic).toEqual({ status: 0, findings: [] });
+      expect(acyclic.findings.filter(({ rule }) => rule === "group-cycle")).toEqual([]);
+      const cases = [
+        [
+          "packages/sdk/src/project.ts",
+          'export type bad = typeof import("./ui.js");',
+          "./ui.js",
+          "layer",
+        ],
+        [
+          "packages/contracts/src/version/range.ts",
+          'import "../mod/identity.js";',
+          "../mod/identity.js",
+          "group",
+        ],
+        [
+          "packages/runtime/src/preload/host-bridge.ts",
+          'import type { session } from "../renderer/session.js";',
+          "../renderer/session.js",
+          "realm",
+        ],
+        ["packages/runtime/src/shared/shared.ts", 'import "node:fs";', "node:fs", "host"],
+        ["packages/runtime/src/shared/bare.ts", 'require("fs");', "fs", "host"],
+        [
+          "packages/installer/src/target/select.ts",
+          'import "../platform/write.js";',
+          "../platform/write.js",
+          "layer",
+        ],
+        [
+          "scripts/use.ts",
+          'import "../packages/sdk/src/project.js";',
+          "../packages/sdk/src/project.js",
+          "foreign-private",
+        ],
+        ["scripts/dynamic.mjs", "import(target);", "<computed>", "constructed-target"],
+        ["scripts/invalid.ts", "const = 4;", "Unexpected token", "syntax"],
+        [
+          "packages/cli/tests/private.test.ts",
+          'import "../../sdk/tests/helper.js";',
+          "../../sdk/tests/helper.js",
+          "foreign-private",
+        ],
+        [
+          "packages/cli/tests/private-query.test.ts",
+          'type T = typeof import("../../sdk/src/project.js");',
+          "../../sdk/src/project.js",
+          "foreign-private",
+        ],
+      ] as const;
+      for (const [path, code] of cases) write(root, path, `\n${code}`);
+      const result = scanArchitecture(root);
+      expect(result.status).toBe(1);
+      expect(result.findings.filter(({ rule }) => rule === "group-cycle")).toEqual([
+        { path: "packages/sdk/src/project.ts", line: 2, target: "./ui.js", rule: "group-cycle" },
+        { path: "packages/sdk/src/ui.tsx", line: 1, target: "./project.js", rule: "group-cycle" },
+      ]);
+      for (const [path, , target, rule] of cases) {
+        expect(result.findings).toContainEqual({ path, line: 2, target, rule });
+      }
+    },
+  );
+});
+
+test.each([
+  [
+    "cli",
+    '{"name":"@geoplanetical-modkit/cli","bin":{"geomodkit":"./dist/geomodkit.js"}}',
+    ["geomodkit.ts"],
+  ],
+  [
+    "runtime",
+    '{"name":"@geoplanetical-modkit/runtime"}',
+    ["main/index.ts", "preload/index.ts", "renderer/index.ts", "worker/index.ts"],
+  ],
+] as const)("AC3: %s requires its source entries", (pkg, manifest, sources) => {
+  const path = `packages/${pkg}/package.json`;
+  const entries = sources.map((source) => `packages/${pkg}/src/${source}`);
+  withTree({ [path]: manifest }, (root) => {
+    expect(scanArchitecture(root)).toEqual({
+      status: 1,
+      findings: entries.map((target) => ({ path, line: 1, target, rule: "entry" })),
+    });
+    for (const entry of entries) write(root, entry, "export {};");
+    expect(scanArchitecture(root)).toEqual({ status: 0, findings: [] });
+    write(root, path, JSON.stringify({ ...JSON.parse(manifest), main: "./dist/index.js" }));
+    expect(scanArchitecture(root)).toEqual({
+      status: 1,
+      findings: [{ path, line: 1, target: "main", rule: "entry" }],
+    });
+  });
+});
+
+const contractsRoot = "@geoplanetical-modkit/contracts";
+const sdkRoot = "@geoplanetical-modkit/sdk";
+const contractsFiles = {
+  "packages/contracts/package.json": library("contracts"),
+  "packages/contracts/src/index.ts": "export type key = string;",
+};
+const sdkFiles = {
+  "packages/sdk/package.json": library("sdk"),
+  "packages/sdk/src/index.ts": "export type project = string;",
+};
+
+test("AC3: a prohibited manifest dependency fails even without a source import", () => {
+  const path = "packages/contracts/package.json";
+  withTree(
+    {
+      ...contractsFiles,
+      ...sdkFiles,
+      [path]: library("contracts", { [sdkRoot]: "workspace:*" }),
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [{ path, line: 1, target: sdkRoot, rule: "workspace-dependency" }],
+      });
+    },
+  );
+});
+
+test("AC3: a permitted workspace import still needs a declaration", () => {
+  const manifest = "packages/authoring/package.json";
+  const path = "packages/authoring/src/index.ts";
+  withTree(
+    {
+      ...contractsFiles,
+      [manifest]: library("authoring", { [contractsRoot]: "workspace:*" }),
+      [path]: `import type { key } from "${contractsRoot}";`,
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({ status: 0, findings: [] });
+      write(root, manifest, library("authoring"));
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [{ path, line: 1, target: contractsRoot, rule: "workspace-dependency" }],
+      });
+    },
+  );
+});
+
+test("AC3: root tooling permissions do not extend to checker modules", () => {
+  const path = "scripts/checks/architecture-owners.ts";
+  const source = `import type { key } from "${contractsRoot}";`;
+  withTree(
+    {
+      ...contractsFiles,
+      "package.json": JSON.stringify({
+        devDependencies: { [contractsRoot]: "workspace:*", tsdown: "0.23.8" },
+      }),
+      "scripts/consumer.ts": source,
+      "scripts/checks/check-architecture.ts": 'import "tsdown";',
+      [path]: `${source}\nimport "tsdown";\nimport "rolldown/utils";`,
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [
+          { path, line: 1, target: contractsRoot, rule: "workspace-dependency" },
+          { path, line: 2, target: "tsdown", rule: "host" },
+          { path, line: 3, target: "rolldown/utils", rule: "host" },
+        ],
+      });
+    },
+  );
+});
+
+test("AC3: declarations are parsed and owned fixture data resolves as leaves", () => {
+  const declaration = "packages/contracts/src/version/ambient.d.ts";
+  const fixture = "packages/contracts/tests/fixtures/value.json";
+  const foreign = "packages/sdk/tests/read.ts";
+  withTree(
+    {
+      ...contractsFiles,
+      [declaration]: 'import type { Stats } from "node:fs";',
+      [fixture]: '{"value":1}',
+      "packages/contracts/tests/read.ts": 'import "./fixtures/value.json";',
+      [foreign]: 'import "../../contracts/tests/fixtures/value.json";',
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [
+          { path: declaration, line: 1, target: "node:fs", rule: "host" },
+          {
+            path: foreign,
+            line: 1,
+            target: "../../contracts/tests/fixtures/value.json",
+            rule: "foreign-private",
+          },
+        ],
+      });
+    },
+  );
+});
+
+test("AC3: singleton entries do not own descendants and unknown source is unowned", () => {
+  const preload = "packages/runtime/src/preload/index/private.ts";
+  const unknown = "packages/sdk/src/unknown/extra.ts";
+  withTree(
+    {
+      "packages/runtime/src/preload/index.ts": "export {};",
+      [preload]: "export {};",
+      [unknown]: "export {};",
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [preload, unknown].map((path) => ({
+          path,
+          line: 1,
+          target: path,
+          rule: "unowned",
+        })),
+      });
+    },
+  );
+});
+
+test("AC3: default and star exports are rejected independently", () => {
+  const path = "packages/sdk/src/index.ts";
+  withTree(
+    {
+      ...sdkFiles,
+      [path]: 'export default 1;\nexport * from "./project.js";',
+      "packages/sdk/src/project.ts": "export const project = 1;",
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [1, 2].map((line) => ({ path, line, target: "export", rule: "named-exports" })),
+      });
+    },
+  );
+});
+
+test("AC3: a foreign public root cannot be consumed through an alias", () => {
+  const path = "scripts/consumer.ts";
+  withTree(
+    {
+      ...contractsFiles,
+      "package.json": JSON.stringify({ devDependencies: { [contractsRoot]: "workspace:*" } }),
+      "tsconfig.json":
+        '{"compilerOptions":{"paths":{"public-root":["./packages/contracts/src/index.ts"]}}}',
+      [path]: 'import "public-root";',
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [{ path, line: 1, target: "public-root", rule: "foreign-private" }],
+      });
+    },
+  );
+});
+
+test("AC3: renderer and worker may import only SDK types", () => {
+  const renderer = "packages/runtime/src/renderer/index.ts";
+  const worker = "packages/runtime/src/worker/index.ts";
+  withTree(
+    {
+      ...sdkFiles,
+      "packages/runtime/package.json": JSON.stringify({
+        name: "@geoplanetical-modkit/runtime",
+        dependencies: { [sdkRoot]: "workspace:*" },
+      }),
+      "packages/runtime/src/main/index.ts": "export {};",
+      "packages/runtime/src/preload/index.ts": "export {};",
+      [renderer]: `import type { project } from "${sdkRoot}";`,
+      [worker]: `import type { project } from "${sdkRoot}";`,
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({ status: 0, findings: [] });
+      write(root, renderer, `import { type project } from "${sdkRoot}";`);
+      write(root, worker, `export { type project } from "${sdkRoot}";`);
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [renderer, worker].map((path) => ({
+          path,
+          line: 1,
+          target: sdkRoot,
+          rule: "workspace-dependency",
+        })),
+      });
+      for (const path of [renderer, worker]) write(root, path, `import "${sdkRoot}";`);
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [renderer, worker].map((path) => ({
+          path,
+          line: 1,
+          target: sdkRoot,
+          rule: "workspace-dependency",
+        })),
+      });
+    },
+  );
+});
+
+test("AC3: emitted declaration targets and package fallback after a paths miss resolve", () => {
+  withTree(
+    {
+      ...sdkFiles,
+      "tsconfig.json": '{"compilerOptions":{"paths":{"*":["./overrides/*"]}}}',
+      "packages/authoring/package.json": library("authoring", { [sdkRoot]: "workspace:*" }),
+      "packages/authoring/src/index.ts": `import type { project } from "${sdkRoot}";`,
+      "packages/sdk/src/project/types.d.ts": "export type item = string;",
+      "packages/sdk/src/project/view/index.tsx": "export const view = 1;",
+      "packages/sdk/src/ui.ts":
+        'import type { item } from "./project/types.js";\nimport { view } from "./project/view";',
+    },
+    (root) => {
+      expect(scanArchitecture(root)).toEqual({ status: 0, findings: [] });
+      write(
+        root,
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: { paths: { [sdkRoot]: ["./packages/sdk/src/index.ts"] } },
+        }),
+      );
+      expect(scanArchitecture(root)).toEqual({
+        status: 1,
+        findings: [
+          {
+            path: "packages/authoring/src/index.ts",
+            line: 1,
+            target: sdkRoot,
+            rule: "foreign-private",
+          },
+        ],
+      });
+    },
+  );
+});
+
+test("AC3: a triple-slash Node type directive requires host access", () => {
+  const declaration = "packages/contracts/src/version/host.d.ts";
+  withTree({ ...contractsFiles, [declaration]: "export type host = string;" }, (root) => {
+    expect(scanArchitecture(root)).toEqual({ status: 0, findings: [] });
+    write(root, declaration, '/// <reference types="node" />\nexport type host = NodeJS.Platform;');
+    expect(scanArchitecture(root)).toEqual({
+      status: 1,
+      findings: [{ path: declaration, line: 1, target: "node", rule: "host" }],
+    });
+  });
+});

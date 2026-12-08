@@ -1,0 +1,212 @@
+type externalScope = {
+  manifest: "own" | "root";
+  development: boolean;
+  packages?: readonly string[];
+  spellings?: readonly string[];
+  typeOnly?: boolean;
+};
+
+export type owner = {
+  package: string;
+  group: string;
+  layer: "model" | "policy" | "effect" | "composition";
+  kind: "source" | "test" | "metadata" | "consumer";
+  targets: readonly string[];
+  realm?: string;
+  node?: boolean;
+  external?: readonly externalScope[];
+};
+
+const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> = {
+  "contracts/index": ["composition", "diagnostics", "build", "mod", "version", "session"],
+  "contracts/diagnostics": ["model"],
+  "contracts/build": ["model", "diagnostics"],
+  "contracts/mod": ["model", "diagnostics", "read-record"],
+  "contracts/version": ["model"],
+  "contracts/session": ["model", "mod/identity", "read-record"],
+  "contracts/read-record": ["model"],
+  "sdk/index": ["composition", "project", "ui"],
+  "sdk/project": ["model"],
+  "sdk/ui": ["policy", "project"],
+  "adapter/legacy": ["effect"],
+  "cli/geomodkit": ["composition", "run-cli"],
+  "cli/run-cli": ["composition"],
+  "cli/run-installer": ["composition"],
+  "runtime/shared": ["model"],
+  "runtime/main/index": ["composition", "shared"],
+  "runtime/preload/index": ["composition", "shared", "preload/host-bridge"],
+  "runtime/renderer/index": ["composition", "shared", "renderer/session"],
+  "runtime/worker/index": ["composition", "shared"],
+  "runtime/preload/host-bridge": ["effect", "shared"],
+  "runtime/renderer/session": ["policy", "shared"],
+  "installer/index": ["composition", "platform", "target", "staging"],
+  "installer/platform": ["effect"],
+  "installer/target": ["policy"],
+  "installer/staging": ["effect"],
+  "authoring/index": ["composition", "project"],
+  "authoring/project": ["policy"],
+  "bindings/index": ["composition", "source"],
+  "bindings/source": ["effect"],
+  "release/index": ["composition"],
+  "asar-source/index": ["composition", "reader"],
+  "asar-source/reader": ["effect"],
+  "repository/check-architecture": ["composition", "architecture-graph", "architecture-owners"],
+  "repository/architecture-graph": ["policy", "architecture-owners"],
+  "repository/architecture-owners": ["model"],
+};
+
+export const libraryPrefix = "@geoplanetical-modkit/";
+export const runtimeRealms = ["main", "preload", "renderer", "worker"] as const;
+const libraryExport = { import: "./dist/index.js", types: "./dist/index.d.ts" };
+const cliBin = { geomodkit: "./dist/geomodkit.js" };
+
+export function entrySpec(pkg: string) {
+  if (pkg === "adapter") return { sources: [] };
+  if (pkg === "cli") return { sources: ["geomodkit.ts"], bin: cliBin, forbidMain: true };
+  if (pkg === "runtime")
+    return { sources: runtimeRealms.map((realm) => `${realm}/index.ts`), forbidMain: true };
+  return { sources: ["index.ts"], exports: { ".": libraryExport } };
+}
+
+export const checkerParser = {
+  scope: "tsdown",
+  manifest: "rolldown/package.json",
+  module: "rolldown/utils",
+};
+
+const rootDevelopment = { manifest: "root", development: true } as const;
+const ownProduction = { manifest: "own", development: false } as const;
+const testExternal: readonly externalScope[] = [
+  { manifest: "own", development: true },
+  { ...rootDevelopment, packages: ["vitest", "@electron/asar"] },
+];
+
+const checkerAccess: Readonly<Record<string, Pick<owner, "node" | "external">>> = {
+  "check-architecture": {
+    node: true,
+    external: [
+      {
+        ...rootDevelopment,
+        spellings: [
+          checkerParser.scope,
+          `${checkerParser.scope}/package.json`,
+          "typescript/package.json",
+        ],
+      },
+    ],
+  },
+  "checks-test": { node: true, external: [{ ...rootDevelopment, spellings: ["vitest"] }] },
+};
+
+const packageExternal: Readonly<Record<string, readonly externalScope[]>> = {
+  adapter: [{ ...rootDevelopment, spellings: ["@electron/asar"] }],
+  sdk: [{ ...ownProduction, typeOnly: true, spellings: ["solid-js", "solid-js/jsx-runtime"] }],
+  cli: [ownProduction],
+};
+
+export const workspaceTargets: Readonly<Record<string, readonly string[]>> = {
+  bindings: ["contracts", "asar-source"],
+  installer: ["contracts", "asar-source"],
+  runtime: ["contracts", "sdk"],
+  release: ["contracts"],
+  authoring: ["contracts", "sdk"],
+  cli: ["contracts", "authoring", "installer"],
+};
+
+const singletonGroups = new Set([
+  "index",
+  "read-record",
+  "geomodkit",
+  "run-cli",
+  "run-installer",
+  ...runtimeRealms.map((realm) => `${realm}/index`),
+]);
+
+export function identifyOwner(path: string): owner | undefined {
+  const [, pkg = "repository", location, relative = ""] =
+    /^packages\/([^/]+)\/(src|tests)\/(.+)$/.exec(path) ?? [];
+  const metadata = /^(?:packages\/([^/]+)\/)?package\.json$/.exec(path);
+  if (metadata)
+    return {
+      package: metadata[1] ?? "repository",
+      group: "metadata",
+      kind: "metadata",
+      layer: "composition",
+      targets: [],
+    };
+  if (location === "tests")
+    return {
+      package: pkg,
+      group: "tests",
+      kind: "test",
+      layer: "composition",
+      targets: [],
+      node: true,
+      external: testExternal,
+    };
+  const example = /^(examples\/[^/]+)\/(.+)$/.exec(path);
+  if (example?.[1]) {
+    return {
+      package: example[1],
+      group: "examples",
+      external: [ownProduction],
+      kind: example[2] === "package.json" ? "metadata" : "consumer",
+      layer: "composition",
+      targets: [],
+    };
+  }
+
+  const module = relative.replace(/\.[^.]+$/, "");
+  const segments = module.split("/");
+  const realm =
+    pkg === "runtime" && runtimeRealms.some((name) => name === segments[0])
+      ? segments[0]
+      : undefined;
+  let group =
+    pkg === "adapter"
+      ? "legacy"
+      : pkg === "runtime" && realm
+        ? segments.slice(0, 2).join("/")
+        : (segments[0] ?? "");
+  if (pkg === "repository") {
+    if (!path.startsWith("scripts/") && !/^[^/]+\.config\./.test(path)) return undefined;
+    if (!path.startsWith("scripts/checks/"))
+      return {
+        package: pkg,
+        group: "tooling",
+        kind: "consumer",
+        layer: "composition",
+        targets: [],
+        node: true,
+        external: [rootDevelopment],
+      };
+    if (path === "scripts/checks/check-architecture.test.ts") {
+      return {
+        package: pkg,
+        group: "checks-test",
+        ...checkerAccess["checks-test"],
+        kind: "test",
+        layer: "composition",
+        targets: ["check-architecture", "architecture-graph", "architecture-owners"],
+      };
+    }
+    group = path.slice("scripts/checks/".length).replace(/\.ts$/, "");
+  }
+  if (singletonGroups.has(group) && relative !== `${group}.ts`) return undefined;
+  const row = groups[`${pkg}/${group}`];
+  if (!row) return undefined;
+  const [layer, ...targets] = row;
+  return {
+    package: pkg,
+    group,
+    layer,
+    targets,
+    kind: "source",
+    ...(realm ? { realm } : {}),
+    node:
+      ["adapter", "cli"].includes(pkg) ||
+      (layer === "effect" && ["asar-source", "bindings", "installer"].includes(pkg)),
+    ...(packageExternal[pkg] ? { external: packageExternal[pkg] } : {}),
+    ...(pkg === "repository" ? checkerAccess[group] : undefined),
+  };
+}

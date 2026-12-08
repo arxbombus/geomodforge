@@ -7,5 +7,10 @@
     "allowImportingTsExtensions": true
   },
   "include": ["*.config.ts", "scripts/**/*.ts", "packages/adapter/src/**/*.ts"],
-  "exclude": ["**/dist/**", "**/.cache/**", "scripts/playground/**"]
+  "exclude": [
+    "**/dist/**",
+    "**/.cache/**",
+    "scripts/playground/**",
+    "scripts/checks/check-architecture.test.ts"
+  ]
 }

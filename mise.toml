@@ -34,6 +34,9 @@ run = "pnpm run typecheck:sdk"
 [tasks."typecheck:cli"]
 run = "pnpm run typecheck:cli"
 
+[tasks."typecheck:contracts"]
+run = "pnpm run typecheck:contracts"
+
 [tasks."typecheck:tests"]
 depends = ["build"]
 run = "pnpm run typecheck:tests"
@@ -64,13 +67,17 @@ run = "pnpm run test:watch:fast"
 description = "Lint and type-check the development tooling"
 run = "pnpm run check"
 
+[tasks."check:architecture"]
+description = "Check source ownership and dependency boundaries"
+run = "pnpm run check:architecture"
+
 [tasks."check:docs"]
 description = "Check documentation character counts"
 run = "pnpm exec node scripts/check-docs.mjs"
 
 [tasks."check:all"]
 description = "Run tooling checks, package type-checking, and all tests"
-depends = ["check", "typecheck:sdk", "typecheck:cli", "typecheck:tests", "test", "check:docs"]
+depends = ["check", "typecheck:sdk", "typecheck:cli", "typecheck:contracts", "typecheck:tests", "test", "check:docs"]
 
 [tasks.hooks]
 description = "Install Lefthook in the repository"

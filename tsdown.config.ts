@@ -1,23 +1,23 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig([
-  {
-    entry: { index: "packages/sdk/src/index.ts" },
-    outDir: "packages/sdk/dist",
-    format: ["esm"],
-    platform: "neutral",
+  ...["sdk", "contracts"].map((name) => ({
+    entry: { index: `packages/${name}/src/index.ts` },
+    outDir: `packages/${name}/dist`,
+    format: ["esm" as const],
+    platform: "neutral" as const,
     target: "es2023",
     clean: true,
     sourcemap: true,
     outExtensions: () => ({ js: ".js" }),
-    tsconfig: "packages/sdk/tsconfig.json",
+    tsconfig: `packages/${name}/tsconfig.json`,
     inputOptions: {
       resolve: {
         extensionAlias: { ".js": [".ts", ".js"] },
       },
     },
     dts: false,
-  },
+  })),
   {
     entry: { geomodkit: "packages/cli/src/geomodkit.ts" },
     outDir: "packages/cli/dist",

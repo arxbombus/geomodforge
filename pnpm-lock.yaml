@@ -216,6 +216,8 @@ importers:
         specifier: 0.37.3
         version: 0.37.3
 
+  packages/contracts: {}
+
   packages/sdk: {}
 
 packages:
