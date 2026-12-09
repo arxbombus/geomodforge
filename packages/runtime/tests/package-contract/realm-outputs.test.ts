@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { bootstrapSelectors, macWorkerLedger, treasurySelectors } from "@geomodforge/bindings";
 import {
@@ -11,12 +12,15 @@ import {
   type boundBuildReceipt,
   canonicalJson,
   createBindingKey,
+  durableRecord,
   helperMembers,
+  launchCarrier,
   macBuild,
   macUnpackedPrefix,
   mainHookApi,
   nativePackage,
   qualificationRunnerOption,
+  realmId,
   rendererLinkage,
   rendererRoleRows,
   reservedDescriptorKey,
@@ -26,6 +30,20 @@ import { JSDOM, ResourceLoader } from "jsdom";
 import { expect, onTestFinished, test, vi } from "vitest";
 
 const realms = ["main", "preload", "renderer", "worker"] as const;
+const journalSha256 = "a".repeat(64);
+const launchDecision = {
+  launchId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  journalSha256,
+  main: { realm: realmId.main, key: createBindingKey() },
+};
+const rendererDecision = {
+  decision: launchDecision,
+  preload: { realm: realmId.preload, key: createBindingKey() },
+};
+const workerProcess = { env: { [launchCarrier.environment]: JSON.stringify(launchDecision) } };
+const preloadProcess = { isMainFrame: true };
+const sendSync = () => launchDecision;
+
 type output = {
   code: string;
   label: unknown;
@@ -145,7 +163,7 @@ test.each(realms)("loads the %s classic entry in isolation", async (realm) => {
   expect(Object.keys(output.snippets)).toEqual([]);
 });
 
-type qualification = { script: Buffer; style?: Buffer };
+type qualification = { script: Buffer; style?: Buffer; retainStimulus?: boolean };
 const qualificationRunner = "scripts/build-qualification-mod.ts";
 
 async function exerciseManager(
@@ -176,6 +194,7 @@ async function exerciseManager(
   const window = dom.window;
   onTestFinished(() => window.close());
   const document = window.document;
+  const fixtureLog = vi.spyOn(window.console, "info").mockImplementation(() => {});
   const registerPage = vi.fn();
   const cleanup = vi.fn();
   const cleanupKey = rendererLinkage.hostKey(rendererLinkage.specifiers.solid, "onCleanup");
@@ -260,11 +279,12 @@ async function exerciseManager(
   });
   runInNewContext(preload.snippets["preload-desktop"] ?? "", {
     contextBridge: {
-      exposeInMainWorld: (_key: string, api: unknown) => {
-        window.geomodforge = api;
+      exposeInMainWorld: (key: string, api: unknown) => {
+        Reflect.set(window, key, api);
       },
     },
-    ipcRenderer: { invoke, on: vi.fn(), removeListener: vi.fn() },
+    process: preloadProcess,
+    ipcRenderer: { sendSync, invoke, on: vi.fn(), removeListener: vi.fn() },
   });
   const component = vi.fn(() => "Admitted page");
   const captureImports = vi.fn<(imports: Record<string, unknown>) => void>();
@@ -384,9 +404,35 @@ async function exerciseManager(
   expect(outlet.firstChild).toBe(panel);
   if (!qualification) expect(component).toHaveBeenCalledOnce();
   if (qualification) {
+    const counter =
+      panel instanceof window.Element
+        ? panel
+            .querySelector("div")
+            ?.shadowRoot?.querySelector<HTMLButtonElement>('[aria-label="Counter"]')
+        : undefined;
+    expect(counter).toBeTruthy();
+    const dispatch = vi.spyOn(document, "dispatchEvent");
+    counter?.click();
+    const stimulus = dispatch.mock.calls.at(-1)?.[0];
+    if (!stimulus) throw new Error("Expected qualification stimulus.");
+    const response = fixtureLog.mock.calls.at(-1);
+    const countAfterClick = fixtureLog.mock.calls.length;
+    document.dispatchEvent(new window.Event(stimulus.type));
+    expect(fixtureLog.mock.calls).toHaveLength(countAfterClick + 1);
+    expect(fixtureLog.mock.calls.at(-1)).toEqual(response);
+    if (qualification.retainStimulus) {
+      const remove = document.removeEventListener.bind(document);
+      vi.spyOn(document, "removeEventListener").mockImplementation((type, handler, options) => {
+        if (type !== stimulus.type) remove(type, handler, options);
+      });
+    }
     shell.close();
     expect(outlet.firstChild).toBeNull();
     expect(cleanup).toHaveBeenCalledOnce();
+    const countAfterRetirement = fixtureLog.mock.calls.length;
+    document.dispatchEvent(new window.Event(stimulus.type));
+    const staleResponses = fixtureLog.mock.calls.slice(countAfterRetirement);
+    expect(staleResponses).toEqual(qualification.retainStimulus ? [response] : []);
     expect(invoke).toHaveBeenCalledWith("geomodforge:runtime:unsubscribe", "subscription");
     return;
   }
@@ -533,6 +579,7 @@ function exerciseWorkerLedger(worker: output) {
       host,
       record,
       data,
+      process: workerProcess,
       V: (nativeSim: unknown) => {
         expect(nativeSim).toBe(sim);
         return player;
@@ -583,8 +630,13 @@ function exerciseWorkerLedger(worker: output) {
   }
 }
 
-test("bound builds preserve startup, manager folder identity and worker construction", async () => {
+test("bound builds preserve startup, manager folder identity and worker construction", async ({
+  onTestFinished,
+}) => {
   const scratch = await mkdtemp(join(tmpdir(), "geomodforge-runtime-"));
+  // Vitest can finish a timed-out test before its asynchronous body unwinds.
+  const cleanup = () => rm(scratch, { recursive: true, force: true });
+  onTestFinished(cleanup);
   try {
     const packPath = join(scratch, "pack.json");
     const reportPath = join(scratch, "report.json");
@@ -670,14 +722,14 @@ test("bound builds preserve startup, manager folder identity and worker construc
               qualificationRunner,
               scratch,
               root,
-              ...(withCss ? [] : [qualificationRunnerOption.noCss]),
+              ...(withCss ? [] : [qualificationRunnerOption.secondOwner]),
             ],
             { encoding: "utf8" },
           );
           expect(built.status, built.stderr).toBe(0);
           const script = await readFile(join(root, rendererRoleRows.script.path));
+          const native = JSON.parse(await readFile(join(root, nativePackage.manifest), "utf8"));
           if (withCss) {
-            const native = JSON.parse(await readFile(join(root, nativePackage.manifest), "utf8"));
             emitted = {
               root,
               native,
@@ -689,7 +741,10 @@ test("bound builds preserve startup, manager folder identity and worker construc
               style: await readFile(join(root, rendererRoleRows.style.path)),
             });
           } else {
+            expect(native.id).not.toBe(emitted?.native.id);
+            expect(await readFile(join(root, native.script), "utf8")).toBe(emitted?.workerSource);
             await exerciseManager(preload, renderer, manifest, { script });
+            await exerciseManager(preload, renderer, manifest, { script, retainStimulus: true });
           }
         }
       }
@@ -753,7 +808,8 @@ test("bound builds preserve startup, manager folder identity and worker construc
       const installed = vi.fn();
       runInNewContext(preload.snippets["preload-desktop"] ?? "", {
         contextBridge: { exposeInMainWorld: installed },
-        ipcRenderer: {},
+        ipcRenderer: { sendSync },
+        process: preloadProcess,
       });
       expect(installed).toHaveBeenCalledWith(
         "geomodforge",
@@ -770,6 +826,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
       const shell = renderer.snippets["renderer-shell"];
       const publish = renderer.snippets["renderer-promotion"];
       const window = {
+        [launchCarrier.bridge]: rendererDecision,
         document: {},
         addEventListener: vi.fn(),
         geomodforge: {
@@ -851,6 +908,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
       const native = runInNewContext(
         `class LEt {constructor(){mark('host');}} var Jia=mark('self'),${workerBoot}pQo=new LEt; pQo;`,
         {
+          process: workerProcess,
           mark: (stage: string) => trace.push(stage),
         },
       );
@@ -858,7 +916,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
       expect(trace).toEqual(["self", "host"]);
       if (complete) exerciseWorkerLedger(worker);
       expect(Boolean(publish)).toBe(complete);
-      expect(worker.snippets["worker-enrollment"]).toBeUndefined();
+      expect(Boolean(worker.snippets[bindingSlot.workerEnrollment])).toBe(complete);
       const scannerRead = main.snippets["main-scanner-read"];
       const scannerSource = main.snippets["main-scanner-source"];
       expect(Boolean(scannerRead && scannerSource)).toBe(complete);
@@ -897,7 +955,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
           pQo.sim={};
           [ready,pQo.status()];
         `,
-          { Bhr: vi.fn(), $Ft: vi.fn(), EQo: () => ({}) },
+          { process: workerProcess, Bhr: vi.fn(), $Ft: vi.fn(), EQo: () => ({}) },
         );
         expect(observed).toEqual([
           { sessionId: 31, sessionEpoch: 7, commitRevision: undefined },
@@ -940,9 +998,11 @@ test("bound builds preserve startup, manager folder identity and worker construc
       const ordinary = records[0];
       if (!ordinary) throw new Error("Missing ordinary fixture");
       const last = { ...ordinary, modId: "last" };
-      for (const { scripts, fallback, tampered } of [
+      const transactionId = `${durableRecord.prefix}test`;
+      for (const { scripts, fallback, tampered, orphan } of [
         { scripts: [...records, last], fallback: false },
         { scripts: [...records, last], fallback: true },
+        { scripts: [...records, last], fallback: false, orphan: true },
         { scripts: [], fallback: false },
         ...(issued
           ? [
@@ -1021,16 +1081,34 @@ test("bound builds preserve startup, manager folder identity and worker construc
           },
           scripts: all,
         };
+        const ipc = {
+          on: (_channel: string, receive: unknown) => {
+            ipc.receive = receive;
+          },
+          receive: undefined as unknown,
+          handle: vi.fn(),
+          removeListener: vi.fn(),
+        };
         const ready = await runInNewContext(
           `(async()=>{let modScripts, desktopReady=false, calls=0;
-          const createWindow=()=>{if (!desktopReady) throw Error('not ready'); calls++; mark('window');};
+          const path = require("node:path"), __dirname = "/main";
+          const ipcMain = require("electron").ipcMain;
+          const frame = { url: "file:///renderer/index.html" };
+          const session = { webRequest: { onBeforeRequest() {} }, protocol: { handle() {} } };
+          const win = { webContents: { mainFrame: frame, session, on() {}, once() {} } };
+          const createWindow=()=>{if (!desktopReady) throw Error('not ready'); calls++; mark('window');
+            ${main.snippets[bindingSlot.mainGameWindow]}
+          };
           const assets = modHost.snapshot.assets, images = new Map([["peer-image", 1], ["refused-image", 2]]);
           if (modHost.scripts.length) for (const [id, asset] of contributions) {
             ${main.snippets["main-presentation"]}
           }
           ${main.snippets["main-mod-snapshot"]}
           const supply = () => globalThis[${JSON.stringify(`${runtimeGlobalPrefix}main`)}]?.[${JSON.stringify(mainHookApi.supply)}]() ?? modScripts;
-          return { calls, ordinary: modScripts, supplied:supply(), images: [...images.keys()] };
+          const event = {sender: win.webContents, senderFrame: frame};
+          ipcMain.receive(event);
+          return { calls, ordinary: modScripts, supplied:supply(), images: [...images.keys()],
+            rendererDecision: event.returnValue, workerDecision: process.env.${launchCarrier.environment} };
         })()`,
           {
             modHost,
@@ -1056,6 +1134,8 @@ test("bound builds preserve startup, manager folder identity and worker construc
               ["refused", { family: "modTexts", key: "refused", publicValue: { en: {} } }],
             ],
             mark: (event: string) => events.push(event),
+            process: { env: {}, execPath: "/specimen/game/Game.app/Contents/MacOS/Game" },
+            TextDecoder,
             app: { getPath: () => "/profile" },
             require(name: string) {
               switch (name) {
@@ -1074,29 +1154,64 @@ test("bound builds preserve startup, manager folder identity and worker construc
                 case "node:crypto":
                   return {
                     randomUUID: () => {
-                      if (fallback) throw new Error("Admission owner failed");
-                      return "row-id";
+                      if (fallback && events.includes("launch-id"))
+                        throw new Error("Admission owner failed");
+                      if (fallback) events.push("launch-id");
+                      return launchDecision.launchId;
                     },
-                    createHash: () => ({ update: () => ({ digest: () => "digest" }) }),
+                    createHash: () => ({ update: () => ({ digest: () => journalSha256 }) }),
                   };
                 case "node:fs":
                   return {
-                    readFileSync: () =>
-                      JSON.stringify([
-                        JSON.stringify([
-                          "/profile",
-                          emitted?.root ?? "reserved",
-                          emitted?.native.id ?? "reserved",
-                          "1.0.0",
-                        ]),
-                      ]),
+                    statSync: () => ({ dev: 1n, ino: 2n }),
+                    realpathSync: (path: string) => path,
+                    readdirSync: (path: string) =>
+                      path.endsWith(transactionId)
+                        ? [durableRecord.journal, durableRecord.receipt]
+                        : path.endsWith(`${durableRecord.prefix}orphan`)
+                          ? [durableRecord.receipt]
+                          : [transactionId, ...(orphan ? [`${durableRecord.prefix}orphan`] : [])],
+                    readFileSync: (path: string) =>
+                      path.endsWith(durableRecord.journal)
+                        ? Buffer.from(
+                            JSON.stringify({
+                              schemaVersion: durableRecord.schemaVersion,
+                              state: durableRecord.prepared,
+                              transactionId,
+                              gameRoot: { path: "/specimen/game", dev: "1", ino: "2" },
+                              adapter: durableRecord.adapter,
+                              gameVersion: macBuild.gameVersion,
+                              steamBuildId: macBuild.store.buildId,
+                              runtimeVersion: "0.0.0",
+                            }),
+                          )
+                        : path.endsWith(durableRecord.receipt)
+                          ? Buffer.from(
+                              JSON.stringify({
+                                schemaVersion: durableRecord.schemaVersion,
+                                state: durableRecord.committed,
+                                transactionId,
+                                journalSha256,
+                              }),
+                            )
+                          : JSON.stringify([
+                              JSON.stringify([
+                                "/profile",
+                                emitted?.root ?? "reserved",
+                                emitted?.native.id ?? "reserved",
+                                "1.0.0",
+                              ]),
+                            ]),
                   };
                 case "node:fs/promises":
                   return { realpath: async (root: string) => root };
                 case "node:path":
-                  return { join };
+                  return { join, dirname };
+                case "node:url":
+                  return { pathToFileURL };
                 case "electron":
-                  return {};
+                  return { ipcMain: ipc };
+
                 default:
                   throw new Error(name);
               }
@@ -1104,6 +1219,28 @@ test("bound builds preserve startup, manager folder identity and worker construc
           },
         );
         expect(ready.calls).toBe(1);
+        expect(ready.rendererDecision).toEqual(JSON.parse(ready.workerDecision));
+        expect(ready.rendererDecision.journalSha256).toBe(
+          fallback || orphan ? null : journalSha256,
+        );
+        if (fallback) {
+          const info = vi.fn();
+          const denied = { decision: ready.rendererDecision, preload: rendererDecision.preload };
+          const window = { [launchCarrier.bridge]: denied };
+          Object.assign(window, { top: window });
+          runInNewContext(`let app;${renderer.snippets[bindingSlot.rendererShell]}void 0;`, {
+            window,
+            console: { info },
+          });
+          runInNewContext(`var ${worker.snippets[bindingSlot.workerEntry]}unused;`, {
+            process: { env: { [launchCarrier.environment]: ready.workerDecision } },
+            console: { info },
+          });
+          expect(info.mock.calls.map(([, row]) => JSON.parse(row).attached)).toEqual([
+            false,
+            false,
+          ]);
+        }
         if (refused) {
           expect(modHost.snapshot.assets.flags).toEqual({
             shared: { modId: "peer", color: "blue" },
@@ -1114,7 +1251,7 @@ test("bound builds preserve startup, manager folder identity and worker construc
           expect(modHost.snapshot.mods.find(({ id }) => id === "refused")?.status).toBe("active");
         }
         expect(ready.ordinary).toEqual(scripts.length ? [ordinary, last] : []);
-        const admitsIssued = issued && scripts.length && !fallback && !tampered;
+        const admitsIssued = issued && scripts.length && !fallback && !orphan && !tampered;
         expect(ready.supplied).toEqual(
           admitsIssued
             ? [
@@ -1125,14 +1262,14 @@ test("bound builds preserve startup, manager folder identity and worker construc
             : ready.ordinary,
         );
         const expectedRoles =
-          !scripts.length || fallback || tampered
+          !scripts.length || fallback || orphan || tampered
             ? []
             : emitted
               ? [rendererRoleRows.script, rendererRoleRows.style].map(
                   ({ path }) => `${emitted.root}:${path}:100`,
                 )
               : ["reserved:geomodforge/ui.js:100"];
-        expect(events).toEqual([...expectedRoles, "window"]);
+        expect(events).toEqual([...(fallback ? ["launch-id"] : []), ...expectedRoles, "window"]);
       }
     }
 
@@ -1166,6 +1303,6 @@ test("bound builds preserve startup, manager folder identity and worker construc
       (await build({ ...pack, boot: { ...boot, hooks: wrongOperation } }, report)).status,
     ).toBe(1);
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    await cleanup();
   }
-});
+}, 15_000);

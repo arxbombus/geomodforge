@@ -1,4 +1,4 @@
-import { rendererManagerApi } from "@geomodforge/contracts";
+import { frameworkConsent, rendererManagerApi } from "@geomodforge/contracts";
 import { rowStatus } from "../../shared/generation-wire.js";
 import { inventoryField, inventoryOrigin } from "../../shared/inventory-record.js";
 import type { managerActions } from "./manager-actions.js";
@@ -84,9 +84,7 @@ export function managerPanel(
     const admitted = row.status === rowStatus.admitted;
     button.className = `${managerClass.button} ${managerClass.tool}`;
     button.type = "button";
-    button.textContent = admitted
-      ? "Withdraw Geo ModForge page approval"
-      : "Approve Geo ModForge page";
+    button.textContent = admitted ? frameworkConsent.withdraw : frameworkConsent.approve;
     root.append(button);
     outlet.append(root);
     const state: panel = {

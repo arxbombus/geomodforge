@@ -69,6 +69,18 @@
           "expectedBytes": "eA=="
         },
         {
+          "id": "main-diagnostic-profile",
+          "slot": "main-diagnostic-profile",
+          "group": "boot",
+          "realm": "main",
+          "source": { "kind": "packed", "path": "electron/main.js" },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 14,
+          "endByte": 15,
+          "expectedBytes": "eA=="
+        },
+        {
           "id": "preload-desktop",
           "slot": "preload-desktop",
           "group": "boot",
@@ -281,6 +293,7 @@
       },
       "code": "runtime",
       "snippets": {
+        "main-diagnostic-profile": "!",
         "main-game-window": "!",
         "main-mod-snapshot": "!",
         "main-presentation": "!",
@@ -288,7 +301,7 @@
       },
       "receipt": {
         "treasury": "unavailable",
-        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "packSha256": "403499f3996ef34c24ae123c8139ec0944da5b8900108a70e685a891f9f7d5e6",
         "helpers": [],
         "runtimeVersion": "1.0.0",
         "implementedSdkVersion": "2.0.0"
@@ -334,7 +347,7 @@
       "snippets": { "preload-desktop": "!" },
       "receipt": {
         "treasury": "unavailable",
-        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "packSha256": "403499f3996ef34c24ae123c8139ec0944da5b8900108a70e685a891f9f7d5e6",
         "helpers": [],
         "runtimeVersion": "1.0.0",
         "implementedSdkVersion": "2.0.0"
@@ -388,7 +401,7 @@
       },
       "receipt": {
         "treasury": "unavailable",
-        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "packSha256": "403499f3996ef34c24ae123c8139ec0944da5b8900108a70e685a891f9f7d5e6",
         "helpers": [],
         "runtimeVersion": "1.0.0",
         "implementedSdkVersion": "2.0.0"
@@ -434,7 +447,7 @@
       "snippets": { "worker-entry": "!" },
       "receipt": {
         "treasury": "unavailable",
-        "packSha256": "eeeaf6056933c63f3b0dbd3c6e1c19962d04a621ff699f803116a4cc3e223bf4",
+        "packSha256": "403499f3996ef34c24ae123c8139ec0944da5b8900108a70e685a891f9f7d5e6",
         "helpers": [],
         "runtimeVersion": "1.0.0",
         "implementedSdkVersion": "2.0.0"

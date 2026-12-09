@@ -27,7 +27,16 @@ function allowsWorkspace(source: owner, target: owner, typeOnly: boolean, path: 
   }
   if (
     source.package === "repository" &&
-    ["architecture-owners", "paths", "select-specimen", "trial"].includes(source.group)
+    [
+      "architecture-owners",
+      "paths",
+      "select-specimen",
+      "trial",
+      "qualify-mac",
+      "launch-observation",
+      "receipt-faults",
+      "qualification-Mac-test",
+    ].includes(source.group)
   ) {
     return target.package === "contracts" && !typeOnly;
   }

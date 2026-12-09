@@ -1,0 +1,282 @@
+{
+  "target": {
+    "keyVersion": 1,
+    "gameVersion": "1.2.2",
+    "store": {
+      "kind": "steam",
+      "appId": "940230",
+      "buildId": "27160664"
+    },
+    "target": {
+      "platform": "darwin",
+      "arch": "arm64"
+    },
+    "pristine": {
+      "asar": {
+        "sizeBytes": 3923638103,
+        "sha256": "02e8bc30a01ae5ba05caa354091ddd1d5aa9fb07dd8b2436dfd5c6e5643328c1"
+      },
+      "worker": {
+        "sizeBytes": 21630123,
+        "sha256": "892ef576f8bc0912ec7376657e8d61e5fcdc1dd406c2b23e1813d09a07a212df"
+      },
+      "executable": {
+        "sizeBytes": 53504,
+        "sha256": "b0ae89c615b199ac8042c5e6c6ac998e46d3891cb925601de873633c688989ce"
+      },
+      "plist": {
+        "sizeBytes": 3862,
+        "sha256": "36597a947ed34e66303de7644b6fb580960e6de100417a08d786c858ac97d864"
+      },
+      "seal": {
+        "sizeBytes": 21320,
+        "sha256": "0ae2e5fdeb6f46b577d4ba5bcbd5fdea288ffe5f7e68ca44b7dc9c30b180b4d0"
+      }
+    }
+  },
+  "baselineSha256": "1ac33aeb6777b9b788a889a769ff34ff89b784a8ff0cefd2fc7fd8c3cfff504c",
+  "imageSha256": "4127e6e54a9e3b98ebaf661cdeeca32da851a416f00f07bb60ac45f8f40a9fb8",
+  "linkage": {
+    "worker": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb",
+    "renderer": "8aaf7e6c4bed4af61bebcc8a6639cd5a32501c667cf7cc0a79fed233e65fa4ca"
+  },
+  "fixtures": {
+    "primary": {
+      "owner": "qualification-css-owner",
+      "id": "example-qualification-panel",
+      "version": "1.0.0",
+      "name": "Qualification Panel",
+      "files": [
+        {
+          "path": "geomodforge/package.json",
+          "sizeBytes": 245,
+          "sha256": "2869c85d4b8a908a963b74a5c8433062f98e05dc7568ae00d7e7fdd821855836"
+        },
+        {
+          "path": "geomodforge/styles.css",
+          "sizeBytes": 51,
+          "sha256": "0ff2bf4743e9ef93e7581c6bfa370297c30d89ccc2ce496e69f251a405635369"
+        },
+        {
+          "path": "geomodforge/ui.js",
+          "sizeBytes": 16465,
+          "sha256": "03f6f932d1064736c974bd2bb58324391fa0c932b4c1b5823dc981c7ebb2f003"
+        },
+        {
+          "path": "locales/en.json",
+          "sizeBytes": 2,
+          "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        },
+        {
+          "path": "mod.json",
+          "sizeBytes": 240,
+          "sha256": "d8aa100574f15f1c609fa8d04025711a1c29107aa645990036592ce0f2362e5c"
+        },
+        {
+          "path": "worker.js",
+          "sizeBytes": 266,
+          "sha256": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb"
+        }
+      ]
+    },
+    "replacement": {
+      "owner": "qualification-replacement",
+      "id": "example-qualification-panel",
+      "version": "1.0.0",
+      "name": "Qualification Panel",
+      "files": [
+        {
+          "path": "geomodforge/package.json",
+          "sizeBytes": 187,
+          "sha256": "85856ccb3c19394db25375549a467bef07c5fca566b248bde8db81bdd83f40fe"
+        },
+        {
+          "path": "geomodforge/ui.js",
+          "sizeBytes": 16465,
+          "sha256": "03f6f932d1064736c974bd2bb58324391fa0c932b4c1b5823dc981c7ebb2f003"
+        },
+        {
+          "path": "locales/en.json",
+          "sizeBytes": 2,
+          "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        },
+        {
+          "path": "mod.json",
+          "sizeBytes": 240,
+          "sha256": "d8aa100574f15f1c609fa8d04025711a1c29107aa645990036592ce0f2362e5c"
+        },
+        {
+          "path": "worker.js",
+          "sizeBytes": 266,
+          "sha256": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb"
+        }
+      ]
+    },
+    "secondary": {
+      "owner": "qualification-js-owner",
+      "id": "example-qualification-second-owner",
+      "version": "1.0.0",
+      "name": "Qualification Second Owner",
+      "files": [
+        {
+          "path": "geomodforge/package.json",
+          "sizeBytes": 187,
+          "sha256": "85856ccb3c19394db25375549a467bef07c5fca566b248bde8db81bdd83f40fe"
+        },
+        {
+          "path": "geomodforge/ui.js",
+          "sizeBytes": 16578,
+          "sha256": "81e379c7c03b4ee07e1e2fcc9a8f5c78f5e4d294bbec4d5886c378f9c8adbb57"
+        },
+        {
+          "path": "locales/en.json",
+          "sizeBytes": 2,
+          "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        },
+        {
+          "path": "mod.json",
+          "sizeBytes": 254,
+          "sha256": "2503fa57e4ef41145a0449b8ec6678849a2c60709a6d50f85ed32643364b8b41"
+        },
+        {
+          "path": "worker.js",
+          "sizeBytes": 266,
+          "sha256": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb"
+        }
+      ]
+    }
+  },
+  "evidenceId": "e4aa28c359618e4d49a0ee9dd1f50d0f616e2d5b202ab1e7a48d933c3e70d5ca",
+  "sourceRevision": "1354c0bf4f25a7b65599534753e75626c1e8d727",
+  "lockSha256": "2675254773db690002c88d81148c59275e58d0988c269ec6e9f4de9eb2c7c90a",
+  "limitations": [
+    {
+      "ac": "AC3",
+      "kind": "synthetic-frame-authorization",
+      "detail": "Issuer admitted and foreign frame refused with synthetic frame identities through the real authorization path. The live replay was not established."
+    },
+    {
+      "ac": "AC3",
+      "kind": "documented-limitation",
+      "detail": "Issued-role and released URL denial were verified offline. The live run did not independently replay retired or unissued role URLs or sample native classic script/MIME metadata."
+    },
+    {
+      "ac": "AC4",
+      "kind": "documented-limitation",
+      "detail": "Profile isolation was measured live and profile-only rejection was checked offline. Live withdrawal established retirement, surviving owner service and a fresh restart. The old URL and separate same-process worker reconnection were not independently tested live."
+    }
+  ],
+  "ac5Refresh": {
+    "imageSha256": "6426aa854f94e8833e0f345d0b7426772eeaba4a899e43b8a3b7940d657fb3ba",
+    "linkage": {
+      "worker": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb",
+      "renderer": "8aaf7e6c4bed4af61bebcc8a6639cd5a32501c667cf7cc0a79fed233e65fa4ca"
+    },
+    "fixtures": {
+      "primary": {
+        "owner": "qualification-css-owner",
+        "id": "example-qualification-panel",
+        "version": "1.0.0",
+        "name": "Qualification Panel",
+        "files": [
+          {
+            "path": "geomodforge/package.json",
+            "sizeBytes": 245,
+            "sha256": "2869c85d4b8a908a963b74a5c8433062f98e05dc7568ae00d7e7fdd821855836"
+          },
+          {
+            "path": "geomodforge/styles.css",
+            "sizeBytes": 51,
+            "sha256": "0ff2bf4743e9ef93e7581c6bfa370297c30d89ccc2ce496e69f251a405635369"
+          },
+          {
+            "path": "geomodforge/ui.js",
+            "sizeBytes": 16413,
+            "sha256": "97e42b754a5e2a794df6f25d94e15b265d0c9605fa3b1d809a017e993bc76c49"
+          },
+          {
+            "path": "locales/en.json",
+            "sizeBytes": 2,
+            "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          },
+          {
+            "path": "mod.json",
+            "sizeBytes": 240,
+            "sha256": "d8aa100574f15f1c609fa8d04025711a1c29107aa645990036592ce0f2362e5c"
+          },
+          {
+            "path": "worker.js",
+            "sizeBytes": 266,
+            "sha256": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb"
+          }
+        ]
+      },
+      "replacement": {
+        "owner": "qualification-replacement",
+        "id": "example-qualification-panel",
+        "version": "1.0.0",
+        "name": "Qualification Panel",
+        "files": [
+          {
+            "path": "geomodforge/package.json",
+            "sizeBytes": 187,
+            "sha256": "85856ccb3c19394db25375549a467bef07c5fca566b248bde8db81bdd83f40fe"
+          },
+          {
+            "path": "geomodforge/ui.js",
+            "sizeBytes": 16413,
+            "sha256": "97e42b754a5e2a794df6f25d94e15b265d0c9605fa3b1d809a017e993bc76c49"
+          },
+          {
+            "path": "locales/en.json",
+            "sizeBytes": 2,
+            "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          },
+          {
+            "path": "mod.json",
+            "sizeBytes": 240,
+            "sha256": "d8aa100574f15f1c609fa8d04025711a1c29107aa645990036592ce0f2362e5c"
+          },
+          {
+            "path": "worker.js",
+            "sizeBytes": 266,
+            "sha256": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb"
+          }
+        ]
+      },
+      "secondary": {
+        "owner": "qualification-js-owner",
+        "id": "example-qualification-second-owner",
+        "version": "1.0.0",
+        "name": "Qualification Second Owner",
+        "files": [
+          {
+            "path": "geomodforge/package.json",
+            "sizeBytes": 187,
+            "sha256": "85856ccb3c19394db25375549a467bef07c5fca566b248bde8db81bdd83f40fe"
+          },
+          {
+            "path": "geomodforge/ui.js",
+            "sizeBytes": 16526,
+            "sha256": "9b9aa849836c143389cc8b4ea1e9a3bb96a220f0528b96deb10201b154d858c9"
+          },
+          {
+            "path": "locales/en.json",
+            "sizeBytes": 2,
+            "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          },
+          {
+            "path": "mod.json",
+            "sizeBytes": 254,
+            "sha256": "2503fa57e4ef41145a0449b8ec6678849a2c60709a6d50f85ed32643364b8b41"
+          },
+          {
+            "path": "worker.js",
+            "sizeBytes": 266,
+            "sha256": "3a7fc840a402e7223cde6ca70e6550bd0e868c8d0bce3fc539dc6d9a139b2dbb"
+          }
+        ]
+      }
+    }
+  }
+}

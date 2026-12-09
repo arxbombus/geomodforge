@@ -1,8 +1,15 @@
 import type { rendererApi } from "@geomodforge/contracts";
-import { realmId, rendererBridgeKey } from "@geomodforge/contracts";
+import {
+  launchCarrier,
+  qualificationSignal,
+  readRecord,
+  realmId,
+  rendererBridgeKey,
+} from "@geomodforge/contracts";
 import { labelFor } from "../shared/build-label.js";
 import { once } from "../shared/dispose.js";
 import { generationEvent, type hostBridge, pageEvent } from "../shared/generation-wire.js";
+import { launchEntry } from "../shared/launch-decision.js";
 import { managerActions as actions } from "./contributions/manager-actions.js";
 import { managerPanel } from "./contributions/manager-panel.js";
 import { classicScript } from "./generation-loader/classic-script.js";
@@ -20,10 +27,43 @@ let document: unknown;
 let importRoleModule: importPage;
 const mounts = new Set<() => void>();
 
-export function connect(window: Window & { [rendererBridgeKey]?: hostBridge }) {
+export function connect(
+  window: Window & {
+    [rendererBridgeKey]?: hostBridge;
+    [launchCarrier.bridge]?: { decision: unknown; preload: unknown };
+  },
+  requireDecision = false,
+) {
   if (window.top !== window) return;
-  importRoleModule = classicScript(window, hostImports);
+  const launch = window[launchCarrier.bridge];
+  if (
+    requireDecision &&
+    !launchEntry(launch?.decision, label, console.info, launch?.preload ?? null)
+  )
+    return;
+  const launchId = readRecord(launch?.decision)?.launchId;
+  importRoleModule = classicScript(window, hostImports, (kind, identity, registrations) => {
+    console.info(
+      qualificationSignal.tag,
+      JSON.stringify({
+        kind,
+        launchId,
+        realm: realmId.renderer,
+        ...identity,
+        registrations,
+      }),
+    );
+  });
   bridge = window[rendererBridgeKey];
+  if (bridge && typeof launchId === "string")
+    console.info(
+      qualificationSignal.tag,
+      JSON.stringify({
+        kind: qualificationSignal.rendererReadiness,
+        launchId,
+        realm: realmId.renderer,
+      }),
+    );
   document = window.document;
   window.addEventListener(pageEvent.hide, () => {
     manager.close();

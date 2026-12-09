@@ -4,8 +4,15 @@
       "build": {
         "keyVersion": 1,
         "gameVersion": "1.2.2",
-        "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
-        "target": { "platform": "darwin", "arch": "arm64" },
+        "store": {
+          "kind": "steam",
+          "appId": "940230",
+          "buildId": "27160664"
+        },
+        "target": {
+          "platform": "darwin",
+          "arch": "arm64"
+        },
         "pristine": {
           "asar": {
             "sizeBytes": 3923638103,
@@ -39,7 +46,10 @@
           "slot": "main-scheme",
           "group": "boot",
           "realm": "main",
-          "source": { "kind": "packed", "path": "electron/main.js" },
+          "source": {
+            "kind": "packed",
+            "path": "electron/main.js"
+          },
           "operation": "verify",
           "startByte": 2,
           "endByte": 3,
@@ -50,7 +60,10 @@
           "slot": "main-game-window",
           "group": "boot",
           "realm": "main",
-          "source": { "kind": "packed", "path": "electron/main.js" },
+          "source": {
+            "kind": "packed",
+            "path": "electron/main.js"
+          },
           "operation": "insert",
           "side": "before",
           "startByte": 6,
@@ -62,10 +75,28 @@
           "slot": "main-mod-snapshot",
           "group": "boot",
           "realm": "main",
-          "source": { "kind": "packed", "path": "electron/main.js" },
+          "source": {
+            "kind": "packed",
+            "path": "electron/main.js"
+          },
           "operation": "replace",
           "startByte": 10,
           "endByte": 11,
+          "expectedBytes": "eA=="
+        },
+        {
+          "id": "main-diagnostic-profile",
+          "slot": "main-diagnostic-profile",
+          "group": "boot",
+          "realm": "main",
+          "source": {
+            "kind": "packed",
+            "path": "electron/main.js"
+          },
+          "operation": "insert",
+          "side": "before",
+          "startByte": 14,
+          "endByte": 15,
           "expectedBytes": "eA=="
         },
         {
@@ -73,7 +104,10 @@
           "slot": "preload-desktop",
           "group": "boot",
           "realm": "preload",
-          "source": { "kind": "packed", "path": "electron/preload.js" },
+          "source": {
+            "kind": "packed",
+            "path": "electron/preload.js"
+          },
           "operation": "insert",
           "side": "before",
           "startByte": 14,
@@ -85,7 +119,10 @@
           "slot": "renderer-shell",
           "group": "boot",
           "realm": "renderer",
-          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "source": {
+            "kind": "packed",
+            "path": "renderer/app.bundle.js"
+          },
           "operation": "insert",
           "side": "before",
           "startByte": 18,
@@ -97,7 +134,10 @@
           "slot": "main-presentation",
           "group": "boot",
           "realm": "main",
-          "source": { "kind": "packed", "path": "electron/mods/mod-registry.js" },
+          "source": {
+            "kind": "packed",
+            "path": "electron/mods/mod-registry.js"
+          },
           "operation": "insert",
           "side": "after",
           "startByte": 22,
@@ -109,7 +149,10 @@
           "slot": "renderer-manager",
           "group": "boot",
           "realm": "renderer",
-          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "source": {
+            "kind": "packed",
+            "path": "renderer/app.bundle.js"
+          },
           "operation": "replace",
           "startByte": 26,
           "endByte": 27,
@@ -120,7 +163,10 @@
           "slot": "renderer-manager-outlet",
           "group": "boot",
           "realm": "renderer",
-          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "source": {
+            "kind": "packed",
+            "path": "renderer/app.bundle.js"
+          },
           "operation": "insert",
           "side": "after",
           "startByte": 30,
@@ -132,7 +178,10 @@
           "slot": "renderer-manager-atelier",
           "group": "boot",
           "realm": "renderer",
-          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "source": {
+            "kind": "packed",
+            "path": "renderer/app.bundle.js"
+          },
           "operation": "insert",
           "side": "after",
           "startByte": 34,
@@ -144,7 +193,10 @@
           "slot": "renderer-manager-close",
           "group": "boot",
           "realm": "renderer",
-          "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+          "source": {
+            "kind": "packed",
+            "path": "renderer/app.bundle.js"
+          },
           "operation": "insert",
           "side": "after",
           "startByte": 38,
@@ -156,7 +208,10 @@
           "slot": "mod-protocol",
           "group": "boot",
           "realm": "main",
-          "source": { "kind": "packed", "path": "electron/mods/mod-protocol.js" },
+          "source": {
+            "kind": "packed",
+            "path": "electron/mods/mod-protocol.js"
+          },
           "operation": "insert",
           "side": "after",
           "startByte": 42,
@@ -168,7 +223,10 @@
           "slot": "script-csp",
           "group": "boot",
           "realm": "renderer",
-          "source": { "kind": "packed", "path": "renderer/index.html" },
+          "source": {
+            "kind": "packed",
+            "path": "renderer/index.html"
+          },
           "operation": "replace",
           "startByte": 46,
           "endByte": 47,
@@ -179,7 +237,10 @@
           "slot": "style-csp",
           "group": "boot",
           "realm": "renderer",
-          "source": { "kind": "packed", "path": "renderer/index.html" },
+          "source": {
+            "kind": "packed",
+            "path": "renderer/index.html"
+          },
           "operation": "replace",
           "startByte": 50,
           "endByte": 51,
@@ -212,7 +273,10 @@
             "slot": "main-worker-scripts",
             "group": "treasury",
             "realm": "main",
-            "source": { "kind": "packed", "path": "electron/main.js" },
+            "source": {
+              "kind": "packed",
+              "path": "electron/main.js"
+            },
             "operation": "replace",
             "startByte": 58,
             "endByte": 59,
@@ -223,7 +287,10 @@
             "slot": "preload-worker-port",
             "group": "treasury",
             "realm": "preload",
-            "source": { "kind": "packed", "path": "electron/preload.js" },
+            "source": {
+              "kind": "packed",
+              "path": "electron/preload.js"
+            },
             "operation": "verify",
             "startByte": 62,
             "endByte": 63,
@@ -234,7 +301,10 @@
             "slot": "renderer-session",
             "group": "treasury",
             "realm": "renderer",
-            "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+            "source": {
+              "kind": "packed",
+              "path": "renderer/app.bundle.js"
+            },
             "operation": "verify",
             "startByte": 66,
             "endByte": 67,
@@ -245,7 +315,10 @@
             "slot": "renderer-native-calls",
             "group": "treasury",
             "realm": "renderer",
-            "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+            "source": {
+              "kind": "packed",
+              "path": "renderer/app.bundle.js"
+            },
             "operation": "verify",
             "startByte": 70,
             "endByte": 71,
@@ -256,7 +329,10 @@
             "slot": "renderer-promotion",
             "group": "treasury",
             "realm": "renderer",
-            "source": { "kind": "packed", "path": "renderer/app.bundle.js" },
+            "source": {
+              "kind": "packed",
+              "path": "renderer/app.bundle.js"
+            },
             "operation": "replace",
             "startByte": 74,
             "endByte": 75,
@@ -285,7 +361,7 @@
               "kind": "loose-worker",
               "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
             },
-            "operation": "verify",
+            "operation": "replace",
             "startByte": 82,
             "endByte": 83,
             "expectedBytes": "eA=="
@@ -464,7 +540,10 @@
             "slot": "main-scanner-read",
             "group": "treasury",
             "realm": "main",
-            "source": { "kind": "packed", "path": "electron/mods/mod-scanner.js" },
+            "source": {
+              "kind": "packed",
+              "path": "electron/mods/mod-scanner.js"
+            },
             "operation": "replace",
             "startByte": 134,
             "endByte": 135,
@@ -475,7 +554,10 @@
             "slot": "main-scanner-source",
             "group": "treasury",
             "realm": "main",
-            "source": { "kind": "packed", "path": "electron/mods/mod-scanner.js" },
+            "source": {
+              "kind": "packed",
+              "path": "electron/mods/mod-scanner.js"
+            },
             "operation": "replace",
             "startByte": 138,
             "endByte": 139,
@@ -592,6 +674,20 @@
             "startByte": 170,
             "endByte": 171,
             "expectedBytes": "eA=="
+          },
+          {
+            "id": "worker-evaluation",
+            "slot": "worker-evaluation",
+            "group": "treasury",
+            "realm": "worker",
+            "source": {
+              "kind": "loose-worker",
+              "path": "Contents/Resources/app.asar.unpacked/renderer/simulation-worker.bundle.js"
+            },
+            "operation": "replace",
+            "startByte": 175,
+            "endByte": 176,
+            "expectedBytes": "eA=="
           }
         ],
         "symbolSlots": {},
@@ -634,8 +730,15 @@
       "build": {
         "keyVersion": 1,
         "gameVersion": "1.2.2",
-        "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
-        "target": { "platform": "darwin", "arch": "arm64" },
+        "store": {
+          "kind": "steam",
+          "appId": "940230",
+          "buildId": "27160664"
+        },
+        "target": {
+          "platform": "darwin",
+          "arch": "arm64"
+        },
         "pristine": {
           "asar": {
             "sizeBytes": 3923638103,
@@ -662,8 +765,14 @@
       "generatorRevision": "5",
       "bindingSchemaVersion": 1
     },
-    "bootstrap": { "kind": "available" },
-    "capabilities": { "treasury": { "kind": "available" } }
+    "bootstrap": {
+      "kind": "available"
+    },
+    "capabilities": {
+      "treasury": {
+        "kind": "available"
+      }
+    }
   },
   "realms": [
     {
@@ -672,8 +781,15 @@
           "build": {
             "keyVersion": 1,
             "gameVersion": "1.2.2",
-            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
-            "target": { "platform": "darwin", "arch": "arm64" },
+            "store": {
+              "kind": "steam",
+              "appId": "940230",
+              "buildId": "27160664"
+            },
+            "target": {
+              "platform": "darwin",
+              "arch": "arm64"
+            },
             "pristine": {
               "asar": {
                 "sizeBytes": 3923638103,
@@ -704,6 +820,7 @@
       },
       "code": "runtime",
       "snippets": {
+        "main-diagnostic-profile": "!",
         "main-game-window": "!",
         "main-mod-snapshot": "!",
         "main-presentation": "!",
@@ -714,7 +831,7 @@
       },
       "receipt": {
         "treasury": "available",
-        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "packSha256": "9e2f5ac2c650939c6ffd3671ccdd74ad3b8cf571fe18b86a4b25c3d671c45427",
         "helpers": [
           {
             "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
@@ -755,8 +872,15 @@
           "build": {
             "keyVersion": 1,
             "gameVersion": "1.2.2",
-            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
-            "target": { "platform": "darwin", "arch": "arm64" },
+            "store": {
+              "kind": "steam",
+              "appId": "940230",
+              "buildId": "27160664"
+            },
+            "target": {
+              "platform": "darwin",
+              "arch": "arm64"
+            },
             "pristine": {
               "asar": {
                 "sizeBytes": 3923638103,
@@ -786,10 +910,12 @@
         "realm": "preload"
       },
       "code": "runtime",
-      "snippets": { "preload-desktop": "!" },
+      "snippets": {
+        "preload-desktop": "!"
+      },
       "receipt": {
         "treasury": "available",
-        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "packSha256": "9e2f5ac2c650939c6ffd3671ccdd74ad3b8cf571fe18b86a4b25c3d671c45427",
         "helpers": [
           {
             "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
@@ -830,8 +956,15 @@
           "build": {
             "keyVersion": 1,
             "gameVersion": "1.2.2",
-            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
-            "target": { "platform": "darwin", "arch": "arm64" },
+            "store": {
+              "kind": "steam",
+              "appId": "940230",
+              "buildId": "27160664"
+            },
+            "target": {
+              "platform": "darwin",
+              "arch": "arm64"
+            },
             "pristine": {
               "asar": {
                 "sizeBytes": 3923638103,
@@ -873,7 +1006,7 @@
       },
       "receipt": {
         "treasury": "available",
-        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "packSha256": "9e2f5ac2c650939c6ffd3671ccdd74ad3b8cf571fe18b86a4b25c3d671c45427",
         "helpers": [
           {
             "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",
@@ -914,8 +1047,15 @@
           "build": {
             "keyVersion": 1,
             "gameVersion": "1.2.2",
-            "store": { "kind": "steam", "appId": "940230", "buildId": "27160664" },
-            "target": { "platform": "darwin", "arch": "arm64" },
+            "store": {
+              "kind": "steam",
+              "appId": "940230",
+              "buildId": "27160664"
+            },
+            "target": {
+              "platform": "darwin",
+              "arch": "arm64"
+            },
             "pristine": {
               "asar": {
                 "sizeBytes": 3923638103,
@@ -952,11 +1092,13 @@
         "worker-status": "!",
         "worker-command": "!",
         "worker-enrollment-data": "!",
-        "worker-command-invoke": "!"
+        "worker-command-invoke": "!",
+        "worker-evaluation": "!",
+        "worker-enrollment": "!"
       },
       "receipt": {
         "treasury": "available",
-        "packSha256": "3a7eee536d4ffbf6a85afc448ac0626f557e4dbb90d22c1e202c95b91ca41e6c",
+        "packSha256": "9e2f5ac2c650939c6ffd3671ccdd74ad3b8cf571fe18b86a4b25c3d671c45427",
         "helpers": [
           {
             "path": "Contents/Resources/app.asar.unpacked/electron/simulation-mod-scripts.js",

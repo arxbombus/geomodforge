@@ -1,3 +1,4 @@
+import { qualificationSignal, rendererRoleRows } from "@geomodforge/contracts";
 import { retire } from "../../shared/dispose.js";
 import {
   checkArgs,
@@ -22,6 +23,8 @@ type hostOptions = {
   persist(scope: scope, approved: boolean): void;
   withdraw(handle: string): void;
   openFeed: openFeed;
+  observe?: (record: qualificationSignal) => void;
+  digestRole?: (value: Uint8Array) => string;
 };
 type issued = ReturnType<ReturnType<typeof rendererRoles>["issue"]>;
 type publication = issued["input"];
@@ -36,7 +39,7 @@ type delivery = {
 };
 
 export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
-  const roles = rendererRoles(host.newId);
+  const roles = rendererRoles(host.newId, host.observe && host.digestRole);
   const protocol = roleProtocol(roles.find);
   const revoked = new Set<string>();
   const confirmations = new Map<string, object>();
@@ -183,6 +186,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
             (revision, bytes) =>
               publish(document, current, {
                 handle,
+                owner: row.public.id,
                 pairing: id,
                 revision,
                 roles: bytes,
@@ -229,6 +233,7 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
         if (delivery.failed) return null;
         delivery.candidate = roles.issue(document, {
           handle,
+          owner: row.public.id,
           pairing: null,
           revision: 0,
           roles: row.view.roles,
@@ -271,6 +276,19 @@ export function resourceHost(rows: readonly launchRow[], host: hostOptions) {
       if (result === mountResult.applied) {
         delivery.applied?.revoke();
         delivery.applied = candidate;
+        if (host.observe && host.digestRole) {
+          const digest = host.digestRole;
+          host.observe({
+            kind: qualificationSignal.mount,
+            owner: row.public.id,
+            revision: candidate.view.revision,
+            paired: candidate.view.pairing !== null,
+            roles: Object.values(rendererRoleRows).flatMap(({ path, role }) => {
+              const bytes = candidate.input.roles.get(role);
+              return bytes ? [{ path, bytes: bytes.length, sha256: digest(bytes) }] : [];
+            }),
+          });
+        }
       } else {
         candidate.revoke();
         if (result === mountResult.mountFailed) {

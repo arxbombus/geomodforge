@@ -4,7 +4,11 @@ import { once } from "../../shared/dispose.js";
 import type { roleView } from "../../shared/generation-wire.js";
 import { pageEvent } from "../../shared/generation-wire.js";
 
-export type importPage = (url: string, signal: AbortSignal) => Promise<pageDefinition>;
+export type importPage = (
+  url: string,
+  signal: AbortSignal,
+  qualification?: roleView["qualification"],
+) => Promise<pageDefinition>;
 
 export async function loadPage(
   parent: HTMLElement,
@@ -44,7 +48,10 @@ export async function loadPage(
           shadow.prepend(link);
         })
       : undefined;
-    const [page] = await Promise.all([importPage(view.script, signal), stylesheet]);
+    const [page] = await Promise.all([
+      importPage(view.script, signal, view.qualification),
+      stylesheet,
+    ]);
     if (signal.aborted) throw new Error("Geo ModForge page load aborted");
     title.textContent = page.title;
     return {

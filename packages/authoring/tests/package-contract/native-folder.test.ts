@@ -16,7 +16,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext, Script } from "node:vm";
 import * as authoring from "@geomodforge/authoring";
-import { decodeCompiledDescriptor, rendererLinkage } from "@geomodforge/contracts";
+import {
+  decodeCompiledDescriptor,
+  qualificationFixture,
+  rendererLinkage,
+} from "@geomodforge/contracts";
 import { expect, test } from "vitest";
 
 const fixture = fileURLToPath(new URL("../../fixtures/qualification/", import.meta.url));
@@ -33,9 +37,12 @@ const expectedFiles = [
   "worker.js",
 ];
 const expectedKeys = [
+  "@solidjs/web:className",
   "@solidjs/web:createComponent",
   "@solidjs/web:delegateEvents",
+  "@solidjs/web:effect",
   "@solidjs/web:insert",
+  "@solidjs/web:readShallow",
   "@solidjs/web:spread",
   "@solidjs/web:template",
   "solid-js:For",
@@ -54,10 +61,15 @@ async function withProject(run: (scratch: string, projectDirectory: string) => P
   try {
     const root = join(scratch, "project");
     await cp(fixture, root, { recursive: true });
-    const sdkPath = join(root, "node_modules/@geomodforge/sdk");
-    await mkdir(sdkPath, { recursive: true });
-    await cp(join(sdk, "package.json"), join(sdkPath, "package.json"));
-    await cp(join(sdk, "dist"), join(sdkPath, "dist"), { recursive: true });
+    for (const [name, packagePath] of Object.entries({
+      sdk,
+      contracts: join(sdk, "../contracts"),
+    })) {
+      const target = join(root, "node_modules/@geomodforge", name);
+      await mkdir(target, { recursive: true });
+      await cp(join(packagePath, "package.json"), join(target, "package.json"));
+      await cp(join(packagePath, "dist"), join(target, "dist"), { recursive: true });
+    }
     for (const name of ["solid-js", "@solidjs/web"]) {
       const installed = await realpath(join(sdk, "node_modules", name));
       expect((await readJson(join(installed, "package.json"))).version).toBe("2.0.4");
@@ -169,7 +181,7 @@ test("AC2 emits the complete native package and preserves the issued worker byte
     expect(await files(destination)).toEqual([...expectedFiles, "geomodforge/styles.css"].sort());
     const native = await readJson(join(destination, "mod.json"));
     expect(native).toEqual({
-      id: "example.qualification-panel",
+      id: qualificationFixture.primary,
       name: "Qualification Panel",
       version: "1.0.0",
       contentApi: 3,
@@ -179,6 +191,7 @@ test("AC2 emits the complete native package and preserves the issued worker byte
       locales: { en: "locales/en.json" },
       data: { "geomodforge-package": "geomodforge/package.json" },
     });
+    expect(native.id).toMatch(/^[a-z0-9][a-z0-9-]{2,47}$/);
     expect(await readJson(join(destination, native.locales.en))).toEqual({});
     const descriptor = await readJson(join(destination, native.data["geomodforge-package"]));
     const candidate = join(runtimeDirectory, "linkage/v1");

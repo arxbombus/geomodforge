@@ -18,7 +18,9 @@ import {
   bindingSlot,
   canonicalJson,
   capabilityId,
+  electronWindowEvent,
   gamePageGlobal,
+  launchCarrier,
   mainApi,
   mainHookApi,
   mainLaunchApi,
@@ -26,6 +28,8 @@ import {
   nativePackage,
   nativePresentationKey,
   preloadApi,
+  qualificationFixture,
+  qualificationSignal,
   type realmBuildOutput,
   realmId,
   type realmOutputLabel,
@@ -231,14 +235,29 @@ async function run() {
         const modHost = boot?.[bindingSlot.mainModSnapshot];
         snippets[bindingSlot.mainModSnapshot] = `${code}
         modScripts = await (async () => {
+          delete process.env.${launchCarrier.environment};
           try {
             const { readModFile } = require('${nativeImport.modFiles}');
             const { MOD_LIMITS } = require('${nativeImport.modManifest}');
             const { randomUUID, createHash } = require('${nativeImport.crypto}');
-            const { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, watch } = require('${nativeImport.fs}');
+            const { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, watch, statSync, realpathSync, readdirSync } = require('${nativeImport.fs}');
             const { realpath } = require('${nativeImport.fsPromises}');
-            const { join } = require('${nativeImport.path}');
+            const { join, dirname } = require('${nativeImport.path}');
             const { BrowserWindow, dialog } = require('${nativeImport.electron}');
+            const root = dirname(dirname(dirname(dirname(process.execPath))));
+            const journalSha256 = ${binding}.${mainApi.committedJournal}(root, ${JSON.stringify(runtimeVersion)}, {
+              join, names: readdirSync, read: readFileSync,
+              scope: (path) => {
+                const {dev, ino} = statSync(path, {bigint:true});
+                return {path: realpathSync(path), dev: String(dev), ino: String(ino)};
+              },
+              digest: (bytes) => createHash('sha256').update(bytes).digest('hex'),
+            });
+            const launchId = randomUUID();
+            process.env.${launchCarrier.environment} = JSON.stringify({
+              launchId, main: ${binding}.${mainApi.label}, journalSha256: null
+            });
+            if (!journalSha256) return ${binding}.${mainApi.ordinaryScripts}(${modHost});
             const profile = app.getPath('${nativeImport.userData}');
             const readRole = (root, path) => readModFile(root, path, MOD_LIMITS.scriptBytes);
             const launch = await ${binding}.${mainApi.start}(${modHost}, {
@@ -250,10 +269,13 @@ async function run() {
                 show: (options) => dialog.showMessageBox(BrowserWindow.getAllWindows().find((window) => window.webContents.mainFrame.url === globalThis.${gamePageGlobal}), options),
               }),
               newId: randomUUID,
+              observe: process.env.${launchCarrier.qualificationLogs} ? (record) =>
+                console.info(${JSON.stringify(qualificationSignal.tag)}, JSON.stringify({launchId, ...record})) : undefined,
               profile,
               canonicalFolder: realpath,
               digest: (value) => createHash('sha256').update(value).digest('hex'),
               readRole,
+              digestRole: (value) => createHash('sha256').update(value).digest('hex'),
               runtimeVersion:${JSON.stringify(runtimeVersion)}, sdkVersion:${JSON.stringify(sdkVersion)},
               workerRecipe:${JSON.stringify(linkage.worker)}, issuedRuntimeRange:${JSON.stringify(linkage.manifest.runtimeRange)},
               capabilities:${JSON.stringify(treasury ? [capabilityId.treasury] : [])},
@@ -271,7 +293,12 @@ async function run() {
                 },
               })
             });
-            ${runtime} = { ${mainHookApi.resources}: launch.${mainLaunchApi.resources}, ${mainHookApi.bind}: ${binding}.${mainApi.bindWindow}, ${mainHookApi.supply}: launch.${mainLaunchApi.supply} };
+            ${runtime} = {
+              ${mainHookApi.activate}: () => {
+                process.env.${launchCarrier.environment} = JSON.stringify({ launchId, main: ${binding}.${mainApi.label}, journalSha256 });
+              },
+              ${mainHookApi.fallback}: () => ${binding}.${mainApi.ordinaryScripts}(${modHost}),
+              ${mainHookApi.resources}: launch.${mainLaunchApi.resources}, ${mainHookApi.bind}: ${binding}.${mainApi.bindWindow}, ${mainHookApi.supply}: launch.${mainLaunchApi.supply} };
             return launch.${mainLaunchApi.ordinary};
           } catch {
             return ${binding}.${mainApi.ordinaryScripts}(${modHost});
@@ -279,17 +306,59 @@ async function run() {
         })();
         desktopReady = true;
         createWindow();`;
+        snippets[bindingSlot.mainDiagnosticProfile] = `
+          if (process.env.${launchCarrier.qualificationLogs}) {
+            app.setAppLogsPath(process.env.${launchCarrier.qualificationLogs});
+          }
+        `;
         snippets[bindingSlot.mainGameWindow] =
           `\nglobalThis.${gamePageGlobal} = require('${nativeImport.url}').pathToFileURL(path.join(__dirname, '..', 'renderer', 'index.html')).href;
-        if (${runtime}) ${runtime}.${mainHookApi.bind}(
-          ${runtime}.${mainHookApi.resources}, win, globalThis.${gamePageGlobal},
-          require('${nativeImport.electron}').ipcMain, (result) => result ? new Response(result.${mainResponseApi.bytes}, {headers:result.${mainResponseApi.headers}}) : new Response(null, {status:404})
-        );\n`;
+        {
+          const { ipcMain } = require('${nativeImport.electron}');
+          const contents = win.webContents;
+          if (${runtime}) {
+            try {
+              ${runtime}.${mainHookApi.bind}(
+                ${runtime}.${mainHookApi.resources}, win, globalThis.${gamePageGlobal},
+                ipcMain, (result) => result ? new Response(result.${mainResponseApi.bytes}, {headers:result.${mainResponseApi.headers}}) : new Response(null, {status:404})
+              );
+              ${runtime}.${mainHookApi.activate}();
+            } catch {
+              const fallback = ${runtime}.${mainHookApi.fallback};
+              ${runtime} = undefined;
+              modScripts = fallback();
+            }
+          }
+          const decision = JSON.parse(process.env.${launchCarrier.environment} ?? 'null');
+          const channel = '${launchCarrier.channel}';
+          const receive = (event) => {
+            event.returnValue = event.sender === contents && event.senderFrame === contents.mainFrame &&
+              event.senderFrame?.url === globalThis.${gamePageGlobal} ? decision : null;
+          };
+          const logs = process.env.${launchCarrier.qualificationLogs};
+          if (logs && decision) {
+            const reportDevTools = () => console.info(${JSON.stringify(qualificationSignal.tag)}, JSON.stringify({
+              launchId: decision.launchId, kind: ${JSON.stringify(qualificationSignal.devTools)}, open: contents.isDevToolsOpened(),
+            }));
+            contents.on('${electronWindowEvent.devToolsOpened}', reportDevTools);
+            reportDevTools();
+          }
+          if (logs) contents.on('${electronWindowEvent.consoleMessage}',  (event, level, legacyMessage) => {
+            const message = event.message ?? level?.message ?? legacyMessage;
+            if (typeof message === 'string' && message.startsWith(${JSON.stringify(qualificationSignal.tag)}))
+              require('${nativeImport.fs}').appendFileSync(path.join(logs, ${JSON.stringify(qualificationSignal.rendererLog)}), message + '\\n');
+            if (typeof message === 'string' && message.startsWith(${JSON.stringify(qualificationFixture.tag)}))
+              require('${nativeImport.fs}').appendFileSync(path.join(logs, ${JSON.stringify(qualificationFixture.log)}), message + '\\n');
+          });
+          ipcMain.on(channel, receive);
+          contents.once('${electronWindowEvent.destroyed}', () => ipcMain.removeListener(channel, receive));
+        }
+        \n`;
         snippets[bindingSlot.mainModSnapshot] = `\n${snippets[bindingSlot.mainModSnapshot]}\n`;
       }
       if (realm === realmId.preload)
         snippets[bindingSlot.preloadDesktop] =
-          `\n${code}\n${binding}.${preloadApi.install}(${boot?.[bindingSlot.preloadDesktop]}, ipcRenderer);\n`;
+          `\n${code}\n${binding}.${preloadApi.install}(${boot?.[bindingSlot.preloadDesktop]}, ipcRenderer, {decision: process.isMainFrame ? ipcRenderer.sendSync('${launchCarrier.channel}') : null});\n`;
       if (realm === realmId.renderer) {
         const manager = bootstrapSelectors.find(
           ({ id }) => id === bindingSlot.rendererManager,
@@ -310,14 +379,14 @@ async function run() {
         snippets[bindingSlot.styleCsp] =
           `${rendererProtocol.csp.style} ${rendererProtocol.csp.self} ${rendererProtocol.origin}`;
         snippets[bindingSlot.rendererShell] =
-          `(()=>{${code}\n${runtime} = ${binding};${runtime}.${rendererApi.connect}(window);})(),`;
+          `(()=>{${code}\n${runtime} = ${binding};${runtime}.${rendererApi.connect}(window,true);})(),`;
         if (treasury)
           snippets[bindingSlot.rendererPromotion] =
             `${runtime}.${rendererApi.promote}(() => (${treasurySelectors.find(({ id }) => id === bindingSlot.rendererPromotion)?.literal}), () => ${optional?.[bindingSlot.rendererPromotion]})`;
       }
       if (realm === realmId.worker) {
         snippets[bindingSlot.workerEntry] =
-          `${binding}${workerBootSuffix}=(()=>{\n${code}\nreturn ${binding};\n})(),`;
+          `${binding}${workerBootSuffix}=(()=>{\n${code}\n${binding}.${workerApi.launch}(process.env.${launchCarrier.environment}, process.env.${launchCarrier.qualificationLogs} ? (bytes) => process.getBuiltinModule(${JSON.stringify(nativeImport.crypto)}).createHash("sha256").update(bytes).digest("hex") : undefined);\nreturn ${binding};\n})(),`;
         if (treasury) {
           const native = treasurySelectors.find(
             ({ id }) => id === bindingSlot.workerCampaignBoot,
@@ -329,6 +398,16 @@ async function run() {
                 `try{${binding}${workerBootSuffix}.${workerApi.boot}(this,()=>Bhr`,
               )
               .replace("})}", "}))}");
+          snippets[bindingSlot.workerEvaluation] =
+            `${binding}${workerBootSuffix}.${workerApi.evaluate}(r,a.source,()=>r.sandbox.evaluate(a.source))`;
+          const enrollment = treasurySelectors.find(
+            ({ id }) => id === bindingSlot.workerEnrollment,
+          )?.literal;
+          if (enrollment)
+            snippets[bindingSlot.workerEnrollment] = enrollment.replace(
+              "r.failed||sQA(a,r);",
+              `{if(!r.failed){sQA(a,r);if(!r.failed)${binding}${workerBootSuffix}.${workerApi.register}(r,r.commands.keys());}}`,
+            );
           snippets[bindingSlot.workerEnrollmentData] =
             `r.data=AQA(r.sandbox,${binding}${workerBootSuffix}.${workerApi.enroll}(e.sim,r,a))`;
           snippets[bindingSlot.workerApi] =

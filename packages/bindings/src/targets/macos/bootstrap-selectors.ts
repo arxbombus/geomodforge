@@ -5,6 +5,9 @@ export const bootstrapSelectors: readonly selector[] = [
   selectorFor(bindingSlot.mainScheme, {
     literal: "if (primaryInstance) {\nregisterModScheme(protocol);",
   }),
+  selectorFor(bindingSlot.mainDiagnosticProfile, {
+    literal: "const diagnostics = createDiagnosticLog(app, {",
+  }),
   selectorFor(bindingSlot.mainGameWindow, {
     literal:
       "const gamePage = path.join(__dirname, '..', 'renderer', 'index.html');\n  win.loadFile(gamePage);",

@@ -3,6 +3,7 @@ import {
   mainHookApi,
   mainLaunchApi,
   type mainResponseApi,
+  qualificationSignal,
   realmId,
 } from "@geomodforge/contracts";
 import { labelFor } from "../shared/build-label.js";
@@ -16,12 +17,14 @@ import { applyPresentation } from "./native-inventory/presentation.js";
 import { resourceHost } from "./resource-host/resource-host.js";
 
 export { nativeConsent } from "./admission/renderer-consent.js";
+export { committedJournal } from "./durable-launch.js";
 
 export const label = labelFor(realmId.main);
 
 type environment = Omit<Parameters<typeof decideLaunch>[1], "approved" | "newHandle"> &
   Omit<Parameters<typeof resourceHost>[1], "persist" | "withdraw" | "confirm"> & {
     consent: ReturnType<typeof nativeConsent>;
+    observe?: (record: qualificationSignal) => void;
   };
 
 export async function start(host: nativeHost, environment: environment) {
@@ -31,6 +34,15 @@ export async function start(host: nativeHost, environment: environment) {
     ...environment,
     approved: consent.approved,
     newHandle: environment.newId,
+  });
+  environment.observe?.({
+    kind: qualificationSignal.admission,
+    rows: decision.rows.map(({ public: { id, version, status } }) => ({
+      id,
+      version,
+      approvalRequired: status === rowStatus.approvalRequired,
+      admitted: status === rowStatus.admitted,
+    })),
   });
   applyPresentation(
     host.snapshot,
@@ -47,6 +59,7 @@ export async function start(host: nativeHost, environment: environment) {
       decision.eligible,
       consent.approved,
       environment.newId,
+      environment.observe,
     ),
     [mainLaunchApi.resources]: resourceHost(decision.rows, {
       ...environment,
@@ -76,6 +89,8 @@ export { bindWindow } from "./resource-host/window.js";
 export type mainApiContract = Pick<typeof import("./entry.js"), mainApi>;
 export type mainHookContract = Pick<
   Awaited<ReturnType<typeof start>> & {
+    [mainHookApi.activate]: () => void;
+    [mainHookApi.fallback]: typeof ordinaryScripts;
     [mainHookApi.bind]: mainApiContract[typeof mainApi.bindWindow];
   },
   mainHookApi

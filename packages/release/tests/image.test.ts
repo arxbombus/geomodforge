@@ -46,8 +46,8 @@ function apply(original: Buffer, guards: readonly releaseGuard[]) {
 }
 
 test.each([
-  [false, 13, 1],
-  [true, 23, 20],
+  [false, 14, 1],
+  [true, 26, 19],
 ] as const)(
   "composes repeatable role inventory with treasury enabled=%s",
   (enabled, writes, verifies) => {
@@ -109,6 +109,7 @@ test("applies byte offsets after a multibyte prefix and verifies the original", 
   const input = inputFixture();
   const starts = new Map([
     [bindingSlot.mainScheme, 2],
+    [bindingSlot.mainDiagnosticProfile, 4],
     [bindingSlot.mainGameWindow, 3],
     [bindingSlot.mainModSnapshot, 3],
   ]);
@@ -122,7 +123,7 @@ test("applies byte offsets after a multibyte prefix and verifies the original", 
   input.stamp();
   const asar = image(input).decoded.roles.find((row) => row.role === pristineRole.asar);
   const guards = asar?.members.find(({ member }) => member === macMember.main)?.guards ?? [];
-  expect(apply(Buffer.from("éxxz"), guards)).toEqual(Buffer.from("éx!!z"));
+  expect(apply(Buffer.from("éxxx"), guards)).toEqual(Buffer.from("éx!!!x"));
   expect(() => apply(Buffer.from("éyxz"), guards)).toThrow("original differs");
   const registry = asar?.members.find(({ member }) => member === macMember.registry)?.guards ?? [];
   const prefix = `é${"x".repeat(100)}`;

@@ -16,6 +16,7 @@ export default defineConfig({
             "scripts/release/installer-vector.test.ts",
             "scripts/release/sequencer.test.ts",
             "scripts/qualification/select-specimen.test.ts",
+            "scripts/qualification/qualify-mac.test.ts",
             "scripts/check-preflight.test.ts",
           ],
           exclude: [...configDefaults.exclude, "packages/*/tests/package-contract/**"],

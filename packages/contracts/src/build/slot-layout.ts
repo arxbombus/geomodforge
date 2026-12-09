@@ -10,6 +10,13 @@ export const bindingSlotLayout = {
     source: { kind: bindingSource.packed, path: macMember.main },
     operation: bindingOperation.verify,
   },
+  [bindingSlot.mainDiagnosticProfile]: {
+    group: bindingGroupTag.boot,
+    realm: realmId.main,
+    source: { kind: bindingSource.packed, path: macMember.main },
+    operation: bindingOperation.insert,
+    side: bindingSide.before,
+  },
   [bindingSlot.mainGameWindow]: {
     group: bindingGroupTag.boot,
     realm: realmId.main,
@@ -133,11 +140,17 @@ export const bindingSlotLayout = {
     source: { kind: bindingSource.looseWorker, path: macRolePaths.worker },
     operation: bindingOperation.replace,
   },
+  [bindingSlot.workerEvaluation]: {
+    group: capabilityId.treasury,
+    realm: realmId.worker,
+    source: { kind: bindingSource.looseWorker, path: macRolePaths.worker },
+    operation: bindingOperation.replace,
+  },
   [bindingSlot.workerEnrollment]: {
     group: capabilityId.treasury,
     realm: realmId.worker,
     source: { kind: bindingSource.looseWorker, path: macRolePaths.worker },
-    operation: bindingOperation.verify,
+    operation: bindingOperation.replace,
   },
   [bindingSlot.workerApi]: {
     group: capabilityId.treasury,

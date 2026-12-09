@@ -1,6 +1,6 @@
+import { frameworkConsent } from "@geomodforge/contracts";
 import { type launchRow, type scope, scopeKey } from "../../shared/launch-record.js";
 
-const approvalFilename = "geomodforge-renderer-approvals.json";
 const temporarySuffix = ".tmp";
 
 export function rendererConsent(
@@ -43,7 +43,7 @@ export function nativeConsent(
     show(options: confirmation): Promise<{ response: number }>;
   },
 ) {
-  const path = host.join(profile, approvalFilename);
+  const path = host.join(profile, frameworkConsent.store);
   let keys: unknown;
   try {
     keys = JSON.parse(host.readText(path));
@@ -73,7 +73,7 @@ export function nativeConsent(
             type: "warning",
             message: messages[operation],
             detail: `${row.id} ${row.version}`,
-            buttons: ["Cancel", "Confirm"],
+            buttons: [frameworkConsent.cancel, frameworkConsent.confirm],
             defaultId: 0,
             cancelId: 0,
           })

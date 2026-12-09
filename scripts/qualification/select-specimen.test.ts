@@ -268,6 +268,37 @@ macosArm64("trial inventory detects a mode-only change ignored by baseline selec
 });
 
 macosArm64(
+  "inventory ignores LastPlayed while retaining the Steam build and depot fields",
+  async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));
+    try {
+      const manifestPath = join(root, manifest);
+      const bundle = await populate(root, manifestPath);
+      const layout = { bundle, manifestPath };
+      const pinned = ["appid", "buildid", "installdir", "StateFlags", "TargetBuildID", "manifest"];
+      const source = [
+        '"AppState"',
+        "{",
+        ...pinned.map((field) => `  "${field}" "111"`),
+        '  "LastPlayed" "123"',
+        "}",
+        "",
+      ].join("\r\n");
+      await writeFile(manifestPath, source);
+      const baseline = (await inventory(layout, "vendor")).inventorySha256;
+      await writeFile(manifestPath, source.replace('"123"', '"4567890123"'));
+      expect((await inventory(layout, "vendor")).inventorySha256).toBe(baseline);
+      for (const field of pinned) {
+        await writeFile(manifestPath, source.replace(`"${field}" "111"`, `"${field}" "222"`));
+        expect((await inventory(layout, "vendor")).inventorySha256).not.toBe(baseline);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+macosArm64(
   "qualification preflight returns unsupported identity with the failed comparison",
   async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "geomodforge-qualification-"));

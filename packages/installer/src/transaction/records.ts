@@ -3,31 +3,23 @@ import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import {
   asarBasename,
+  durableRecord,
   installerDiagnostic,
   isBackupComponent,
-  isStableRuntimeVersion,
   macBuild,
   macRolePaths,
   macWorkerBasename,
+  matchesCommittedReceipt,
+  matchesPreparedJournal,
   pristineRole,
   readRecord,
-  transactionPrefix,
+  transactionArtifacts,
 } from "@geomodforge/contracts";
 import { comparison, FileFailure, InputChanged, InspectionFailure } from "../model/errors.js";
 import type { observedRole } from "../model/observation.js";
 import type { journalMember, journalScope, recordObservation } from "../model/records.js";
 
-export const durable = {
-  prefix: transactionPrefix,
-  journal: "journal.json",
-  archive: "recovered-journal.json",
-  receipt: "receipt.json",
-  restoring: "restoring-receipt.json",
-  adapter: { id: "geoplanetical-darwin-arm64", version: 1 },
-  schemaVersion: 1,
-  prepared: "prepared",
-  committed: "committed",
-} as const;
+export const durable = durableRecord;
 
 export const artifactNames = {
   [pristineRole.worker]: [macWorkerBasename, "backup-worker.js"],
@@ -166,15 +158,8 @@ export async function observeRecords(scope: journalScope) {
         "Transaction directory changed during inspection.",
       );
     });
-    const active = artifacts.includes(durable.journal);
-    const archived = artifacts.includes(durable.archive);
-    const committed = artifacts.includes(durable.receipt);
-    const restoring = artifacts.includes(durable.restoring);
-    if (
-      (active && archived) ||
-      (committed && (!active || restoring)) ||
-      (restoring && !active && !archived)
-    )
+    const { active, archived, committed, restoring, conflict } = transactionArtifacts(artifacts);
+    if (conflict)
       throw new FileFailure(
         path,
         new InspectionFailure(
@@ -197,21 +182,9 @@ export async function observeRecords(scope: journalScope) {
     rechecks.push(journal.verify);
     if (active) journalHash = journal.sha256;
     const j = journal.fields;
-    const root = readRecord(j.gameRoot);
-    const adapter = readRecord(j.adapter);
     const rows: unknown[] = Array.isArray(j.targets) ? j.targets : [];
     requireRecord(
-      j.schemaVersion === durable.schemaVersion &&
-        j.state === durable.prepared &&
-        j.transactionId === name &&
-        root?.path === gameRoot.path &&
-        root.dev === gameRoot.dev &&
-        root.ino === gameRoot.ino &&
-        adapter?.id === durable.adapter.id &&
-        adapter.version === durable.adapter.version &&
-        j.gameVersion === macBuild.gameVersion &&
-        j.steamBuildId === macBuild.store.buildId &&
-        isStableRuntimeVersion(j.runtimeVersion) &&
+      matchesPreparedJournal(j, name, gameRoot, macBuild) &&
         isDigest(j.headerJsonSha256) &&
         rows.length === Object.keys(artifactNames).length,
       "Journal does not match the pinned target.",
@@ -241,12 +214,7 @@ export async function observeRecords(scope: journalScope) {
       const receiptPath = join(path, committed ? durable.receipt : durable.restoring);
       const receipt = await readArtifact(receiptPath, device);
       const r = receipt.fields;
-      if (
-        r.schemaVersion !== durable.schemaVersion ||
-        r.state !== durable.committed ||
-        r.transactionId !== name ||
-        r.journalSha256 !== journal.sha256
-      )
+      if (!matchesCommittedReceipt(r, name, journal.sha256))
         throw new FileFailure(
           receiptPath,
           new InspectionFailure(

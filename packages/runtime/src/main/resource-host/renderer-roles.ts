@@ -1,4 +1,4 @@
-import { rendererProtocol, rendererRoleRows } from "@geomodforge/contracts";
+import { qualificationFixture, rendererProtocol, rendererRoleRows } from "@geomodforge/contracts";
 import type { roleView } from "../../shared/generation-wire.js";
 import type { roleBytes } from "../../shared/launch-record.js";
 
@@ -16,13 +16,14 @@ type resource = {
   mime: string;
 };
 
-export function rendererRoles(newId: () => string) {
+export function rendererRoles(newId: () => string, digest?: (bytes: Uint8Array) => string) {
   const resources = new Map<string, resource>();
   return {
     issue(
       document: documentLease,
       input: {
         handle: string;
+        owner?: string;
         pairing: string | null;
         revision: number;
         roles: roleBytes;
@@ -46,6 +47,11 @@ export function rendererRoles(newId: () => string) {
         treasury: input.treasury,
         script,
         ...(css && { style }),
+        ...(digest &&
+          (input.owner === qualificationFixture.primary ||
+            input.owner === qualificationFixture.secondary) && {
+            qualification: { owner: input.owner, bytes: js.length, sha256: digest(js) },
+          }),
       };
       return {
         input,

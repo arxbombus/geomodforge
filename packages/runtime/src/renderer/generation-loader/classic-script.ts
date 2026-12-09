@@ -1,11 +1,25 @@
-import { type compiledEntry, rendererLinkage } from "@geomodforge/contracts";
+import {
+  type compiledEntry,
+  type qualificationIdentity,
+  qualificationSignal,
+  rendererLinkage,
+  rendererRoleRows,
+} from "@geomodforge/contracts";
 import type { pageDefinition } from "@geomodforge/sdk";
 import { pageEvent } from "../../shared/generation-wire.js";
 
 type factory = (imports: Readonly<Record<string, unknown>>) => compiledEntry<pageDefinition>;
 type browser = Pick<Window, "document" | "addEventListener" | "removeEventListener">;
 
-export function classicScript(window: browser, hostImports: Parameters<factory>[0]) {
+export function classicScript(
+  window: browser,
+  hostImports: Parameters<factory>[0],
+  observe?: (
+    kind: typeof qualificationSignal.evaluation | typeof qualificationSignal.registration,
+    identity: qualificationIdentity,
+    registrations: readonly string[],
+  ) => void,
+) {
   const document = window.document;
   const pending = new WeakMap<HTMLScriptElement, (factory: factory) => void>();
   Object.defineProperty(window, rendererLinkage.broker, {
@@ -17,7 +31,7 @@ export function classicScript(window: browser, hostImports: Parameters<factory>[
       receive(factory);
     },
   });
-  return (url: string, signal: AbortSignal) =>
+  return (url: string, signal: AbortSignal, identity?: qualificationIdentity) =>
     new Promise<pageDefinition>((resolve, reject) => {
       const element = document.createElement("script");
       let page: pageDefinition | undefined;
@@ -32,6 +46,7 @@ export function classicScript(window: browser, hostImports: Parameters<factory>[
         called = true;
         let open = true;
         try {
+          if (identity) observe?.(qualificationSignal.evaluation, identity, []);
           factory(hostImports)((value) => {
             if (
               !open ||
@@ -41,6 +56,8 @@ export function classicScript(window: browser, hostImports: Parameters<factory>[
             )
               rejectRegistration();
             page = value;
+            if (identity)
+              observe?.(qualificationSignal.registration, identity, [rendererRoleRows.script.path]);
           });
         } catch {
           failure ??= new Error("Geo ModForge page registration failed");

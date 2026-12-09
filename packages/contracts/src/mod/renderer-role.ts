@@ -108,3 +108,17 @@ export type rendererLinkageManifest = Pick<
   imports: Parameters<typeof rendererLinkage.resolveImport>[0];
   reservedCommands: readonly string[];
 };
+
+export const ipcOperation = {
+  list: "list",
+  view: "view",
+  subscribe: "subscribe",
+  unsubscribe: "unsubscribe",
+  approve: "approve",
+  withdraw: "withdraw",
+  pair: "pair",
+  detach: "detach",
+  claim: "claim",
+  retry: "retry",
+  mount: "mount",
+} as const;

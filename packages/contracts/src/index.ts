@@ -47,6 +47,12 @@ export {
 } from "./build/binding-mappings.js";
 export { canonicalJson } from "./build/canonical-json.js";
 export { capabilityId } from "./build/capability-ids.js";
+export {
+  durableRecord,
+  matchesCommittedReceipt,
+  matchesPreparedJournal,
+  transactionArtifacts,
+} from "./build/durable-record.js";
 export type {
   byteFingerprint,
   gameBuildKey,
@@ -65,6 +71,15 @@ export {
   specimenRootEnvironment,
   transactionPrefix,
 } from "./build/installer.js";
+export {
+  electronWindowEvent,
+  frameworkConsent,
+  launchCarrier,
+  qualificationFixture,
+  type qualificationIdentity,
+  qualificationObservation,
+  qualificationSignal,
+} from "./build/launch-decision.js";
 export {
   asarBasename,
   helperMembers,
@@ -103,6 +118,7 @@ export {
 } from "./mod/native-manifest.js";
 export {
   type compiledEntry,
+  ipcOperation,
   nativePresentationKey,
   rendererBridgeKey,
   rendererLinkage,

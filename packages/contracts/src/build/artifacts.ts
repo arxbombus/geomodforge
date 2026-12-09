@@ -39,6 +39,8 @@ export type releaseIdentity = {
 
 export const mainApi = {
   start: "start",
+  label: "label",
+  committedJournal: "committedJournal",
   nativeConsent: "nativeConsent",
   pairingFeed: "pairingFeed",
   bindWindow: "bindWindow",
@@ -52,6 +54,8 @@ export const mainLaunchApi = {
 } as const;
 export type mainLaunchApi = (typeof mainLaunchApi)[keyof typeof mainLaunchApi];
 export const mainHookApi = {
+  activate: "activate",
+  fallback: "fallback",
   resources: mainLaunchApi.resources,
   bind: "bind",
   supply: mainLaunchApi.supply,
@@ -75,6 +79,9 @@ export const rendererManagerApi = {
 } as const;
 export type rendererManagerApi = (typeof rendererManagerApi)[keyof typeof rendererManagerApi];
 export const workerApi = {
+  evaluate: "evaluate",
+  register: "register",
+  launch: "launch",
   boot: "boot",
   enroll: "enroll",
   treasuryApi: "treasuryApi",
@@ -125,4 +132,7 @@ export type realmBuildOutput = {
   receipt?: boundBuildReceipt;
 };
 
-export const qualificationRunnerOption = { noCss: "--no-css" } as const;
+export const qualificationRunnerOption = {
+  noCss: "--no-css",
+  secondOwner: "--second-owner",
+} as const;

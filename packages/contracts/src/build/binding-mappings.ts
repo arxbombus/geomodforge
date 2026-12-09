@@ -3,6 +3,7 @@ import type { byteFingerprint } from "./identity.js";
 
 export const bindingSlot = {
   mainScheme: "main-scheme",
+  mainDiagnosticProfile: "main-diagnostic-profile",
   mainGameWindow: "main-game-window",
   mainModSnapshot: "main-mod-snapshot",
   mainWorkerScripts: "main-worker-scripts",
@@ -18,6 +19,7 @@ export const bindingSlot = {
   rendererNativeCalls: "renderer-native-calls",
   rendererPromotion: "renderer-promotion",
   workerCampaignBoot: "worker-campaign-boot",
+  workerEvaluation: "worker-evaluation",
   workerEnrollment: "worker-enrollment",
   workerApi: "worker-api",
   workerCommand: "worker-command",

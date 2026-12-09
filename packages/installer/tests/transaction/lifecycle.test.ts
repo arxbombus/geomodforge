@@ -260,6 +260,11 @@ test("reads independent historical macOS journal and receipt bytes and rejects c
   await writeFile(join(directory, durable.journal), frozen.journal);
   await writeFile(join(directory, durable.receipt), frozen.receipt(frozen.journal));
   expect(await observeRecords(scope)).toMatchObject({ committed: true, prepared: true });
+  const orphan = join(root, `${durable.prefix}orphan`);
+  await mkdir(orphan);
+  await writeFile(join(orphan, durable.receipt), frozen.receipt(frozen.journal));
+  await expect(observeRecords(scope)).rejects.toThrow("Conflicting transaction artifact names");
+  await rm(orphan, { recursive: true });
   await writeFile(
     join(directory, durable.journal),
     Buffer.concat([frozen.journal, Buffer.from("\n")]),

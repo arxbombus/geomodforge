@@ -1,4 +1,13 @@
-import { rendererProtocol, rendererRoleRows, treasuryAvailability } from "@geomodforge/contracts";
+import type { qualificationIdentity } from "@geomodforge/contracts";
+import {
+  ipcOperation,
+  rendererProtocol,
+  rendererRoleRows,
+  treasuryAvailability,
+} from "@geomodforge/contracts";
+
+export { ipcOperation };
+
 export const generationEvent = {
   publication: "publication",
   detached: "detached",
@@ -36,6 +45,7 @@ export type roleView = {
   pairing: string | null;
   script: string;
   style?: string;
+  qualification?: qualificationIdentity;
   unavailable: readonly string[];
   treasury: treasuryAccess;
 };
@@ -48,20 +58,6 @@ export type generationNotice =
     };
 
 type candidate = [handle: string, pairing: string | null, revision: number, script: string];
-
-export const ipcOperation = {
-  list: "list",
-  view: "view",
-  subscribe: "subscribe",
-  unsubscribe: "unsubscribe",
-  approve: "approve",
-  withdraw: "withdraw",
-  pair: "pair",
-  detach: "detach",
-  claim: "claim",
-  retry: "retry",
-  mount: "mount",
-} as const;
 
 export type operations = {
   [ipcOperation.list]: { args: []; reply: readonly statusRow[] };
@@ -111,6 +107,12 @@ function view(value: unknown): value is roleView {
     revision(value.revision) &&
     (value.pairing === null || token(value.pairing)) &&
     roleUrl(value.script, rendererRoleRows.script.suffix) &&
+    (value.qualification === undefined ||
+      (record(value.qualification) &&
+        typeof value.qualification.owner === "string" &&
+        typeof value.qualification.sha256 === "string" &&
+        /^[a-f0-9]{64}$/.test(value.qualification.sha256) &&
+        revision(value.qualification.bytes))) &&
     (value.style === undefined || roleUrl(value.style, rendererRoleRows.style.suffix)) &&
     (value.treasury === treasuryAccess.notDeclared ||
       value.treasury === treasuryAccess.unavailableOnBuild ||

@@ -28,6 +28,7 @@ export const treasurySelectors: readonly selector[] = [
       "this.sim=g;try{Bhr(g,{platform:this.modScriptPlatform===void 0?$Ft():this.modScriptPlatform})}",
     symbol: "Bhr",
   }),
+  selectorFor(bindingSlot.workerEvaluation, { literal: "r.sandbox.evaluate(a.source)" }),
   selectorFor(bindingSlot.workerEnrollment, {
     literal:
       "for(let r of t.scripts)a.mods.push(nQA(a,t,r));for(let r of a.mods)r.failed||sQA(a,r);",

@@ -15,12 +15,19 @@ import { composeReleaseImage } from "@geomodforge/release";
 import { artifactFlag, releaseDestination } from "../artifact-inputs.ts";
 
 type runChild = (script: string, args: readonly string[]) => void | Promise<void>;
+export type observeComposition = (artifacts: {
+  packPath: string;
+  reportPath: string;
+  realmDirectory: string;
+  imagePath: string;
+}) => void | Promise<void>;
 
 export async function sequenceRelease(
   fixtures: string,
   selection: string,
   output: string,
   runChild: runChild,
+  observe?: observeComposition,
 ) {
   const destination = await releaseDestination(fixtures, selection, output);
   const existing = await lstat(destination).catch((error: NodeJS.ErrnoException) => {
@@ -65,6 +72,7 @@ export async function sequenceRelease(
       throw new Error(`${composed.diagnostic.code} ${composed.diagnostic.message}`);
     const staged = join(scratch, releaseImageFilename);
     await writeFile(staged, composed.value, { flag: "wx" });
+    await observe?.({ packPath, reportPath, realmDirectory, imagePath: staged });
     await mkdir(destination);
     try {
       await rename(staged, join(destination, releaseImageFilename));

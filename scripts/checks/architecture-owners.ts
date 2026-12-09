@@ -30,7 +30,7 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
     "read-record",
   ],
   "contracts/diagnostics": ["model"],
-  "contracts/build": ["model", "diagnostics"],
+  "contracts/build": ["model", "diagnostics", "read-record"],
   "contracts/mod": ["model", "diagnostics", "read-record"],
   "contracts/version": ["model"],
   "contracts/session": ["model", "mod/identity", "read-record"],
@@ -49,9 +49,11 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
     "composition",
     "shared",
     "main/native-inventory",
+    "main/durable-launch",
     "main/admission",
     "main/resource-host",
   ],
+  "runtime/main/durable-launch": ["policy"],
   "runtime/main/native-inventory": ["effect", "shared"],
   "runtime/main/admission": ["policy", "shared"],
   "runtime/main/resource-host": ["effect", "shared"],
@@ -107,10 +109,22 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
   "asar-source/index": ["composition", "archive"],
   "asar-source/archive": ["effect"],
   "repository/select-specimen": ["composition", "selection", "paths", "inventory"],
-  "repository/trial": ["composition", "paths", "inventory"],
+  "repository/qualify-mac": [
+    "composition",
+    "trial",
+    "paths",
+    "inventory",
+    "launch-observation",
+    "receipt-faults",
+    "observe-spawn",
+  ],
+  "repository/trial": ["composition", "paths", "inventory", "tooling"],
   "repository/selection": ["composition", "paths", "inventory"],
   "repository/paths": ["effect"],
   "repository/inventory": ["effect", "paths"],
+  "repository/launch-observation": ["policy"],
+  "repository/observe-spawn": ["effect"],
+  "repository/receipt-faults": ["composition", "paths", "inventory"],
   "repository/check-architecture": ["composition", "architecture-graph", "architecture-owners"],
   "repository/architecture-graph": ["policy", "architecture-owners"],
   "repository/architecture-owners": ["model"],
@@ -119,7 +133,17 @@ const groups: Readonly<Record<string, readonly [owner["layer"], ...string[]]>> =
 // Each script directory owns only its own groups, so a file name cannot borrow another
 // directory's layer, targets or access.
 const scriptGroups = {
-  qualification: ["select-specimen", "selection", "paths", "inventory", "trial"],
+  qualification: [
+    "select-specimen",
+    "selection",
+    "paths",
+    "inventory",
+    "trial",
+    "qualify-mac",
+    "launch-observation",
+    "receipt-faults",
+    "observe-spawn",
+  ],
   checks: ["check-architecture", "architecture-graph", "architecture-owners"],
 };
 
@@ -149,7 +173,22 @@ const testExternal: readonly externalScope[] = [
 ];
 
 const checkerAccess: Readonly<Record<string, Pick<owner, "node" | "external">>> = {
+  "qualify-mac": {
+    node: [
+      "node:child_process",
+      "node:events",
+      "node:fs/promises",
+      "node:os",
+      "node:path",
+      "node:readline/promises",
+      "node:timers/promises",
+      "node:util",
+      "node:zlib",
+    ],
+  },
   trial: { node: ["node:child_process", "node:fs/promises", "node:os", "node:path", "node:util"] },
+  "observe-spawn": { node: ["node:child_process", "node:events"] },
+  "receipt-faults": { node: ["node:fs/promises", "node:path"] },
   "check-architecture": {
     node: true,
     external: [
@@ -285,6 +324,17 @@ export function identifyOwner(path: string): owner | undefined {
         kind: "test",
         layer: "composition",
         targets: [],
+        external: [{ ...rootDevelopment, spellings: ["vitest"] }],
+      };
+    }
+    if (path === "scripts/qualification/qualify-mac.test.ts") {
+      return {
+        package: pkg,
+        group: "qualification-Mac-test",
+        kind: "test",
+        layer: "composition",
+        targets: ["launch-observation", "inventory", "receipt-faults", "observe-spawn"],
+        node: ["node:child_process", "node:fs/promises", "node:os", "node:path"],
         external: [{ ...rootDevelopment, spellings: ["vitest"] }],
       };
     }

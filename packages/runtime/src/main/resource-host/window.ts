@@ -1,12 +1,6 @@
-import { rendererProtocol } from "@geomodforge/contracts";
+import { electronWindowEvent, rendererProtocol } from "@geomodforge/contracts";
 import { channel, noticeChannel, operationNames } from "../../shared/generation-wire.js";
 import type { frameDocument, resourceHost } from "./resource-host.js";
-
-const windowEvent = {
-  navigate: "did-navigate",
-  processGone: "render-process-gone",
-  destroyed: "destroyed",
-} as const;
 
 type frame = { url: string; send: (channel: string, value: unknown) => void };
 type request = { method: string; url: string };
@@ -93,12 +87,12 @@ export function bindWindow(
       return resources.invoke(active.document, name, args);
     });
   }
-  webContents.on(windowEvent.navigate, () => {
+  webContents.on(electronWindowEvent.navigate, () => {
     invalidate();
     navigated = true;
   });
-  webContents.on(windowEvent.processGone, invalidate);
-  webContents.once(windowEvent.destroyed, () => {
+  webContents.on(electronWindowEvent.processGone, invalidate);
+  webContents.once(electronWindowEvent.destroyed, () => {
     invalidate();
     for (const name of operationNames) ipc.removeHandler(channel + name);
     session.webRequest.onBeforeRequest(filter, null);

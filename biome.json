@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!!**/.cache", "!!**/coverage", "!!references"],
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!!**/.cache",
+      "!!**/coverage",
+      "!!references",
+      "!!packages/runtime/tests/fixtures/qualified-macos-1-2-2/worker.js",
+      "!!packages/runtime/tests/fixtures/qualified-macos-1-2-2/renderer-linkage.json"
+    ],
     "ignoreUnknown": true
   },
   "formatter": {

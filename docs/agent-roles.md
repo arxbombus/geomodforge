@@ -17,11 +17,11 @@ These assignments apply to the Geo ModForge implementation program, including th
 | Role | Model and effort | Responsibility |
 | --- | --- | --- |
 | Orchestrator | Opus 5.5 High | Coordinate the program, dispatch subagents, manage dependencies and review gates, inspect returned evidence, decide acceptance and report progress. |
-| Arena Planner | Astra 6.2 High and Sol 6.2 xHigh | Produce one independent candidate per model using the same requirements and criteria. |
-| Planner outside Arena | Sol 6.2 xHigh | Plan less important work with interfaces, work units, dependencies and observable acceptance criteria. |
+| Arena Planner | Astra 6.2 Medium and Sol 6.2 High | Produce one independent candidate per model using the same requirements and criteria. |
+| Planner outside Arena | Sol 6.2 High | Plan less important work with interfaces, work units, dependencies and observable acceptance criteria. |
 | Plan Consolidator | Astra 6.2 Low | Merge Arena candidates into one plan using the Arena review findings. |
 | Plan Reviewer | Astra 6.2 Medium | Assess plans against the original requirements and run independent verification when assigned. In Arena, one fresh Plan Reviewer compares both candidates together. |
-| Implementation Reviewer | Astra 6.2 High | Assess implementations against the original requirements and run independent verification when assigned. |
+| Implementation Reviewer | Astra 6.2 Medium | Assess implementations against the original requirements and run independent verification when assigned. |
 | Weak Reviewer | Sol 6.2 Medium | Review easy subgate plans and implementations when assigned by the orchestrator. |
 | Implementor | Sol 6.2 Low | Implement the accepted design in a bounded unit, run its checks and return the actual changes and evidence. Carry out assigned fixes and integration edits. |
 | Documentation agent | Sol 6.2 Low | Make documentation changes. |
@@ -29,7 +29,7 @@ These assignments apply to the Geo ModForge implementation program, including th
 
 ## Controller-only orchestration
 
-The orchestrator always delegates all specialist work to subagents. This includes investigation, architecture and implementation planning, Arena comparison and synthesis, code and documentation changes, review, executable verification, integration and conflict resolution. Coordination consists of setting objectives and authority, writing briefs, sequencing work, inspecting actual returned artifacts and evidence, making acceptance decisions and reporting. The orchestrator chooses strong review (Astra 6.2 Medium for plan review and Astra 6.2 High for implementation review) or weak review (Sol 6.2 Medium) for each subgate based on risk. The Weak Reviewer fills the Plan Reviewer or Implementation Reviewer assignment for easy subgates such as installing dependencies. The single Arena comparative review always goes to the Astra 6.2 Medium Plan Reviewer. The Docs Reviewer independently reviews documentation changes. Follow LumineKit's [execution assignments](../.agents/skills/luminekit-workflow/references/delegation.md#respect-execution-assignments) and [program coordination](../.agents/skills/luminekit-workflow/references/programs.md).
+The orchestrator always delegates all specialist work to subagents. This includes investigation, architecture and implementation planning, Arena comparison and synthesis, code and documentation changes, review, executable verification, integration and conflict resolution. Coordination consists of setting objectives and authority, writing briefs, sequencing work, inspecting actual returned artifacts and evidence, making acceptance decisions and reporting. The orchestrator chooses strong review (Astra 6.2 Medium for plan and implementation review) or weak review (Sol 6.2 Medium) for each subgate based on risk. The Weak Reviewer fills the Plan Reviewer or Implementation Reviewer assignment for easy subgates such as installing dependencies. The single Arena comparative review always goes to the Astra 6.2 Medium Plan Reviewer. The Docs Reviewer independently reviews documentation changes. Follow LumineKit's [execution assignments](../.agents/skills/luminekit-workflow/references/delegation.md#respect-execution-assignments) and [program coordination](../.agents/skills/luminekit-workflow/references/programs.md).
 
 At dispatch, validate that the harness exposes the requested model and effort. If a required assignment is unavailable, record the gap, hold dependent work and continue eligible independent coordination. Changing an assignment requires user direction. See [selecting actual capabilities](../.agents/skills/luminekit-workflow/references/delegation.md#select-actual-capabilities).
 

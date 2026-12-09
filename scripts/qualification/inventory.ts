@@ -17,6 +17,16 @@ export function sha256(value: string | Buffer) {
   return createHash("sha256").update(value).digest("hex");
 }
 
+const volatileManifestFields = ["LastPlayed"] as const;
+const volatileManifestValue = new RegExp(
+  `(^[\\t ]*"(?:${volatileManifestFields.join("|")})"[\\t ]+")\\d+("[\\t ]*\\r?$)`,
+  "gm",
+);
+
+function normalizeManifest(bytes: Buffer) {
+  return Buffer.from(bytes.toString("latin1").replace(volatileManifestValue, "$1$2"), "latin1");
+}
+
 function sameSnapshot(a: BigIntStats, b: BigIntStats) {
   return (
     a.dev === b.dev &&
@@ -112,13 +122,20 @@ export async function inventory(
       if (!sameSnapshot(before, await file.stat({ bigint: true })))
         throw new Refusal("input-changed", role);
       const digest = createHash("sha256");
-      for await (const chunk of file.createReadStream({ autoClose: false })) digest.update(chunk);
+      let sizeBytes = Number(before.size);
+      if (path === manifestPath) {
+        const contents = normalizeManifest(await file.readFile());
+        digest.update(contents);
+        sizeBytes = contents.length;
+      } else {
+        for await (const chunk of file.createReadStream({ autoClose: false })) digest.update(chunk);
+      }
       if (!sameSnapshot(before, await file.stat({ bigint: true })))
         throw new Refusal("input-changed", role);
       entries.push({
         ...common,
         kind: "file",
-        sizeBytes: Number(before.size),
+        sizeBytes,
         sha256: digest.digest("hex"),
       });
     } finally {

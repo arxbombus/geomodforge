@@ -1,3 +1,4 @@
+import { qualificationObservation } from "@geomodforge/contracts";
 import { expect, test, vi } from "vitest";
 import { devPairing, type openFeed } from "../src/main/resource-host/dev-pairing.js";
 import { resourceHost } from "../src/main/resource-host/resource-host.js";
@@ -307,7 +308,9 @@ test("a paired snapshot can omit CSS from its admitted role inventory", async ()
   pair.detach();
 });
 
-test("a cancelled native navigation preserves the document and real frame loss revokes it", async () => {
+const frameAuthorizationEvidence = { kind: qualificationObservation.syntheticFrame } as const;
+
+test(`AC3 ${frameAuthorizationEvidence.kind} admits only the issuing frame and survives cancelled navigation`, async () => {
   const scope = { profile: "profile", folder: "folder", id: "mod", version: "1.0.0" };
   const resources = resourceHost(
     [
@@ -344,7 +347,14 @@ test("a cancelled native navigation preserves the document and real frame loss r
   const webContents = {
     mainFrame: frame,
     session: {
-      webRequest: { onBeforeRequest: vi.fn() },
+      webRequest: {
+        onBeforeRequest:
+          vi.fn<
+            Parameters<
+              typeof bindWindow
+            >[1]["webContents"]["session"]["webRequest"]["onBeforeRequest"]
+          >(),
+      },
       protocol: { handle: vi.fn(), unhandle: vi.fn() },
     },
     on: (name: string, callback: () => void) => events.set(name, callback),
@@ -371,11 +381,27 @@ test("a cancelled native navigation preserves the document and real frame loss r
     );
   events.get("did-navigate")?.();
   const view = await invoke("view", "row");
+  if (!view || typeof view !== "object" || !("script" in view) || typeof view.script !== "string")
+    throw new Error("Expected an issued script URL");
+  const check = webContents.session.webRequest.onBeforeRequest.mock.calls[0]?.[1];
+  if (!check) throw new Error("Expected the window authorization callback");
+  const foreign = { ...frame };
+  const request = { method: "GET", url: view.script };
+  const inspect = (source: typeof frame) => {
+    const reply = vi.fn();
+    check({ ...request, frame: source }, reply);
+    expect(reply).toHaveBeenCalledOnce();
+    return reply.mock.calls[0]?.[0];
+  };
+  expect(inspect(foreign)).toEqual({ cancel: true });
+  expect(inspect(frame)).toEqual({ cancel: false });
+  expect(resources.serve(request)?.bytes).toEqual(Uint8Array.of(1));
   events.get("will-navigate")?.();
   events.get("did-start-loading")?.();
   await expect(invoke("list")).resolves.toHaveLength(1);
   await expect(invoke("view", "row")).resolves.toEqual(view);
   events.get("render-process-gone")?.();
   await expect(invoke("list")).rejects.toThrow("Renderer operation refused");
-  expect(resources.serve({ method: "GET", url: "geomodforge://ui/lease/ui.js" })).toBeUndefined();
+  expect(inspect(frame)).toEqual({ cancel: true });
+  expect(resources.serve(request)).toBeUndefined();
 });

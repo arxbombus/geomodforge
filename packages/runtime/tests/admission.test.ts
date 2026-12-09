@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { decideLaunch } from "../src/main/admission/launch.js";
-import { nativeConsent } from "../src/main/admission/renderer-consent.js";
+import { nativeConsent, rendererConsent } from "../src/main/admission/renderer-consent.js";
 import { workerSupplier } from "../src/main/admission/worker-grants.js";
 import { captureInventory, type nativeHost } from "../src/main/native-inventory/inventory.js";
 
@@ -81,9 +81,15 @@ test("a malformed reserved peer stays inert and cannot substitute opened role by
   expect(decision.rows.map(({ public: row }) => row.status)).toEqual(["admitted", "refused"]);
   expect(decision.rows[0]?.view?.roles.get("renderer-entry")).toEqual(Uint8Array.of(1, 2));
   expect(decision.rows[0]?.view?.unavailable).toEqual(["treasury"]);
-  const relaunched = await decideLaunch(capture, { ...policy, approved: () => false });
+  const readUnapprovedRole = vi.fn(policy.readRole);
+  const relaunched = await decideLaunch(capture, {
+    ...policy,
+    approved: () => false,
+    readRole: readUnapprovedRole,
+  });
   expect(relaunched.eligible.size).toBe(0);
   expect(relaunched.rows[0]?.public.status).toBe("approval-required");
+  expect(readUnapprovedRole).not.toHaveBeenCalled();
   const peer = capture[1];
   if (!peer?.joined) throw new Error("Missing peer fixture");
   peer.joined.script.source = "good";
@@ -177,4 +183,18 @@ test("native consent confirms explicitly and atomically persists scoped changes"
   expect(reloaded.approved({ ...scope, folder: "other" })).toBe(false);
   reloaded.update(scope, false);
   expect(nativeConsent(scope.profile, host).approved(scope)).toBe(false);
+});
+
+test("AC4 rejects another profile's approval with the same folder, owner and version", () => {
+  const scope = { profile: "profile-a", folder: "fixture", id: "owner", version: "1.0.0" };
+  let saved: readonly string[] = [];
+  rendererConsent([], (keys) => {
+    saved = keys;
+  }).update(scope, true);
+
+  const check = rendererConsent(saved, () => {
+    throw new Error("Reading approval must leave the store untouched");
+  });
+  expect(check.approved(scope)).toBe(true);
+  expect(check.approved({ ...scope, profile: "profile-b" })).toBe(false);
 });
