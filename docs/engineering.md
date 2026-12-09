@@ -23,6 +23,19 @@ Across packages, use declared named roots and the [package allowlist](plan/archi
 - **Internal module dependencies.** Check group ownership, layer directions, cycles and each realm's transitive graph, including neutral helpers.
 - **Artifact handoffs.** Verify producer and consumer agreement on keys, versions, required role inventory and optional capability groups. Consuming an artifact grants no source-import permission.
 
+## Code quality
+
+Apply these principles to all work in every gate.
+
+- **Composition.** Build features from existing owners. Keep one owner per rule, format and operation across packages. Reuse the owning decoder, path resolver, error reporter or manifest reader and block parallel implementations.
+- **Modularity and cohesion.** Keep modules small and single-purpose, with seams that follow ownership. Split files that mix concerns. Fold abstractions with one consumer and no planned second consumer. Avoid speculative generality.
+- **Code lifetime.** Remove scaffolding, qualification-only and task-temporary paths, unused exports and compatibility shims when their purpose ends. Keep test-only code out of production modules.
+- **Public surfaces.** Keep names, error shapes, options and outputs consistent across the SDK, CLI and packages.
+- **Code smells.** Block long or deeply nested functions, boolean flags that switch behavior, untyped or stringly typed boundaries, primitive obsession and copy-paste variants with small differences.
+- **Tests.** Prove behavior through normal entry points and share fixtures across packages. Where real-app evidence is required, verify behavior in the app. Synthetic-only results are insufficient to establish correctness in those cases.
+
 ## Implementation review
 
-Block reversed layer dependencies, cross-realm imports, deep or relative cross-package imports, duplicated logic, effects inside policy and changes beyond the task scope. Exercise the normal entry points and check the relevant negative cases, including type-only and indirect imports when reviewing boundaries. Use [Project conventions](project-conventions.md) for naming and repository tooling.
+Block code-quality findings in every task diff. Block reversed layer dependencies, cross-realm imports, deep or relative cross-package imports, duplicated logic, effects inside policy and changes beyond the task scope. Exercise the normal entry points and check the relevant negative cases, including type-only and indirect imports when reviewing boundaries. Use [Project conventions](project-conventions.md) for naming and repository tooling.
+
+Apply the same bar across all work at the end of each gate. Single-diff reviews cannot see duplication across tasks, drift between packages, module growth across changes or scaffolding left behind by earlier work.
